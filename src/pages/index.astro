@@ -1,0 +1,113 @@
+---
+import Base from '../layouts/Base.astro';
+import { blocks } from '../data/die';
+
+const GITHUB = 'https://github.com/alexelcodes';
+---
+
+<Base
+  title="alexelcodes · Embedded systems & FPGA"
+  description="Portfolio: embedded systems, digital logic, VHDL and FPGA design."
+>
+  <canvas id="scene" aria-hidden="true"></canvas>
+  <div class="vignette" aria-hidden="true"></div>
+
+  <header class="hud">
+    <a class="hud-id" href="#top">
+      <span class="hud-mark" aria-hidden="true"></span>
+      <span>alexelcodes</span>
+    </a>
+    <nav class="hud-nav" aria-label="Sections">
+      {
+        blocks.map((b, i) => (
+          <a href={`#${b.id}`} data-nav={b.id} style={`--c:${b.color}`}>
+            <span class="hud-idx">{String(i + 1).padStart(2, '0')}</span>
+            {b.title}
+          </a>
+        ))
+      }
+    </nav>
+    <a class="btn btn-ghost hud-cta" href={GITHUB} target="_blank" rel="noopener">GitHub ↗</a>
+  </header>
+
+  <main id="top">
+    <section class="section hero" data-section="top">
+      <p class="eyebrow"><span>Inside the die</span></p>
+      <h1>
+        Into the<br /><span class="accent">silicon.</span>
+      </h1>
+      <p class="lead">
+        Embedded systems, digital logic and FPGA design. Scroll to dive into the chip, block by block.
+      </p>
+      <div class="cta">
+        <a class="btn btn-primary" href={`#${blocks[0]!.id}`}>↓ Enter the die</a>
+        <a class="btn btn-ghost" href={GITHUB} target="_blank" rel="noopener">GitHub ↗</a>
+      </div>
+    </section>
+
+    {
+      blocks.map((b, i) => (
+        <section class="section" id={b.id} data-section={b.id} style={`--c:${b.color}`}>
+          <p class="eyebrow">
+            <span>
+              {String(i + 1).padStart(2, '0')} · {b.name}
+            </span>
+          </p>
+          <h2>{b.title}</h2>
+          <p class="lead">{b.lead}</p>
+          {b.body?.map((p) => <p class="body">{p}</p>)}
+          {b.specs && (
+            <ul class="kv">
+              {b.specs.map((s) => (
+                <li>
+                  <span>{s.k}</span>
+                  <b>{s.v}</b>
+                </li>
+              ))}
+            </ul>
+          )}
+          {b.list && (
+            <ul class="chips">
+              {b.list.map((s) => (
+                <li>{s}</li>
+              ))}
+            </ul>
+          )}
+          {b.projects && (
+            <ul class="projects">
+              {b.projects.map((p, k) => (
+                <li>
+                  <a href={p.url} target="_blank" rel="noopener">
+                    <span class="project-id">{`PRJ-${String(k + 1).padStart(3, '0')}`}</span>
+                    <span class="project-title">{p.title}</span>
+                    <span class="project-summary">{p.summary}</span>
+                    <span class="project-tags">{p.tags.join(' · ')}</span>
+                  </a>
+                </li>
+              ))}
+            </ul>
+          )}
+          {b.links && (
+            <div class="cta">
+              {b.links.map((l) => (
+                <a class="btn btn-primary" href={l.url} target="_blank" rel="noopener">
+                  {l.label} ↗
+                </a>
+              ))}
+            </div>
+          )}
+        </section>
+      ))
+    }
+  </main>
+
+  <footer class="foot">
+    <span>SOC-01 · taped out with Astro, Three.js and GSAP</span>
+    <span>© <span data-year>{new Date().getFullYear()}</span> alexelcodes</span>
+  </footer>
+
+  <script>
+    import { init } from '../scripts/main';
+    init();
+  </script>
+</Base>
