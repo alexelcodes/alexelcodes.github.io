@@ -6,28 +6,38 @@ const GITHUB = 'https://github.com/alexelcodes';
 ---
 
 <Base
-  title="alexelcodes · Embedded systems & FPGA"
+  title="alexelcodes · Embedded Engineer"
   description="Portfolio: embedded systems, digital logic, VHDL and FPGA design."
 >
   <canvas id="scene" aria-hidden="true"></canvas>
   <div class="vignette" aria-hidden="true"></div>
 
   <header class="hud">
-    <a class="hud-id" href="#top">
+    <a class="hud-id" href="#top" data-reboot aria-label="alexelcodes, back to top">
       <span class="hud-mark" aria-hidden="true"></span>
-      <span>alexelcodes</span>
+      <span class="hud-word">alexelcodes</span>
     </a>
-    <nav class="hud-nav" aria-label="Sections">
+    <nav class="hud-nav" id="hud-nav" aria-label="Sections">
       {
         blocks.map((b, i) => (
           <a href={`#${b.id}`} data-nav={b.id} style={`--c:${b.color}`}>
             <span class="hud-idx">{String(i + 1).padStart(2, '0')}</span>
-            {b.title}
+            {b.nav}
           </a>
         ))
       }
     </nav>
-    <a class="btn btn-ghost hud-cta" href={GITHUB} target="_blank" rel="noopener">GitHub ↗</a>
+    <a class="btn btn-ghost hud-cta" href={GITHUB} target="_blank" rel="noopener" aria-label="GitHub">
+      <svg class="hud-cta-icon" viewBox="0 0 16 16" aria-hidden="true">
+        <path
+          d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"
+        />
+      </svg>
+      <span class="hud-cta-label">GitHub</span>
+    </a>
+    <button class="hud-menu" type="button" aria-label="Sections" aria-controls="hud-nav" aria-expanded="false">
+      <span></span><span></span><span></span>
+    </button>
   </header>
 
   <main id="top">
@@ -37,12 +47,16 @@ const GITHUB = 'https://github.com/alexelcodes';
         Into the<br /><span class="accent">silicon.</span>
       </h1>
       <p class="lead">
-        Embedded systems, digital logic and FPGA design. Scroll to dive into the chip, block by block.
+        I build embedded systems: software for microcontrollers and Linux, logic for FPGAs, and the sensors and circuits around them. Dive in to see how it all fits together on one chip.
       </p>
       <div class="cta">
         <a class="btn btn-primary" href={`#${blocks[0]!.id}`}>↓ Enter the die</a>
-        <a class="btn btn-ghost" href={GITHUB} target="_blank" rel="noopener">GitHub ↗</a>
+        <a class="btn btn-dark" href={GITHUB} target="_blank" rel="noopener">GitHub ↗</a>
       </div>
+      <a class="scroll-cue" href={`#${blocks[0]!.id}`} aria-label="Scroll to explore">
+        <span class="mouse" aria-hidden="true"><i></i></span>
+        <span>Scroll</span>
+      </a>
     </section>
 
     {
@@ -54,8 +68,14 @@ const GITHUB = 'https://github.com/alexelcodes';
             </span>
           </p>
           <h2>{b.title}</h2>
-          <p class="lead">{b.lead}</p>
-          {b.body?.map((p) => <p class="body">{p}</p>)}
+          {b.body ? (
+            <div class="text-card">
+              <p class="lead">{b.lead}</p>
+              {b.body.map((p) => <p class="body">{p}</p>)}
+            </div>
+          ) : (
+            <p class="lead lead-plate">{b.lead}</p>
+          )}
           {b.specs && (
             <ul class="kv">
               {b.specs.map((s) => (
@@ -66,19 +86,40 @@ const GITHUB = 'https://github.com/alexelcodes';
               ))}
             </ul>
           )}
-          {b.list && (
-            <ul class="chips">
-              {b.list.map((s) => (
-                <li>{s}</li>
+          {b.entries && (
+            <ol class="entries">
+              {b.entries.map((e) => (
+                <li>
+                  <span class="entry-when">{e.when}</span>
+                  <span class="entry-what">{e.what}</span>
+                  <span class="entry-where">{e.where}</span>
+                </li>
               ))}
-            </ul>
+            </ol>
+          )}
+          {b.groups && (
+            <div class="groups">
+              {b.groups.map((g) => (
+                <div class="group">
+                  <h3>{g.name}</h3>
+                  <ul class="chips">
+                    {g.items.map((s) => (
+                      <li>{s}</li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </div>
           )}
           {b.projects && (
             <ul class="projects">
               {b.projects.map((p, k) => (
                 <li>
                   <a href={p.url} target="_blank" rel="noopener">
-                    <span class="project-id">{`PRJ-${String(k + 1).padStart(3, '0')}`}</span>
+                    <span class="project-id">
+                      {`PRJ-${String(k + 1).padStart(3, '0')}`}
+                      {p.status && <em class="project-status">{p.status}</em>}
+                    </span>
                     <span class="project-title">{p.title}</span>
                     <span class="project-summary">{p.summary}</span>
                     <span class="project-tags">{p.tags.join(' · ')}</span>
@@ -87,14 +128,53 @@ const GITHUB = 'https://github.com/alexelcodes';
               ))}
             </ul>
           )}
+          {b.more && (
+            <div class="more">
+              <h3>Beyond the chip</h3>
+              <ul>
+                {b.more.map((m) => (
+                  <li>
+                    <a href={m.url} target="_blank" rel="noopener">
+                      {m.title}
+                    </a>
+                    <span>{m.note}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           {b.links && (
             <div class="cta">
-              {b.links.map((l) => (
-                <a class="btn btn-primary" href={l.url} target="_blank" rel="noopener">
+              {b.links.map((l, k) => (
+                <a class={`btn ${k === 0 ? 'btn-primary' : 'btn-dark'}`} href={l.url} target="_blank" rel="noopener">
                   {l.label} ↗
                 </a>
               ))}
             </div>
+          )}
+          {!blocks[i + 1] && (
+            <a class="next-cue" href="#top" data-reboot>
+              <svg viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M3 10l5-5 5 5" />
+              </svg>
+              <span>Reboot</span>
+              <svg viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M3 10l5-5 5 5" />
+              </svg>
+            </a>
+          )}
+          {blocks[i + 1] && (
+            <a class="next-cue" href={`#${blocks[i + 1]!.id}`}>
+              <svg viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M3 6l5 5 5-5" />
+              </svg>
+              <span>
+                {blocks[i + 1]!.title}
+              </span>
+              <svg viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M3 6l5 5 5-5" />
+              </svg>
+            </a>
           )}
         </section>
       ))

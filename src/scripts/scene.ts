@@ -1,5 +1,11 @@
 import {
+  ACESFilmicToneMapping,
+  AmbientLight,
   BoxGeometry,
+  DirectionalLight,
+  Group,
+  MeshPhysicalMaterial,
+  PMREMGenerator,
   BufferAttribute,
   BufferGeometry,
   CanvasTexture,
@@ -20,11 +26,21 @@ import {
   Scene,
   Sprite,
   SpriteMaterial,
+  PCFSoftShadowMap,
+  Vector2,
   Vector3,
   WebGLRenderer,
 } from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { createPackage } from './package';
+import { createBoard } from './board';
+import { createAtmosphere } from './atmosphere';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import type { Material } from 'three';
-import { blocks, decor, DIE_SIZE, UNITS_PER_MM, type Block, type Rect } from '../data/die';
+import { blocks, decor, dieOnly, DIE_SIZE, UNITS_PER_MM, type DieBlock, type Rect } from '../data/die';
 
 // World units are millimetres. The die is centred on the origin and lies in the XZ plane,
 // die "y" maps to world +z (towards the viewer), height goes up along +y.
@@ -98,7 +114,10 @@ class Lines {
 }
 
 const lineMat = (color: number, opacity: number) =>
-  new LineBasicMaterial({ color, transparent: true, opacity, depthWrite: false });
+  new LineBasicMaterial({ color, transparent: true, opacity, depthWrite: false, toneMapped: false });
+
+/** All text labels, so their strength can follow the screen size and the section text. */
+const labelSprites: Sprite[] = [];
 
 /** Text label rendered into a sprite, sized in millimetres. */
 function label(text: string, opts: { size?: number; color?: string; weight?: number } = {}) {
@@ -118,7 +137,9 @@ function label(text: string, opts: { size?: number; color?: string; weight?: num
   const tex = new CanvasTexture(canvas);
   tex.colorSpace = SRGBColorSpace;
   tex.anisotropy = 4;
-  const sprite = new Sprite(new SpriteMaterial({ map: tex, transparent: true, depthWrite: false, opacity: 0.85 }));
+  const mat = new SpriteMaterial({ map: tex, transparent: true, depthWrite: false, opacity: 0.85, toneMapped: false });
+  const sprite = new Sprite(mat);
+  labelSprites.push(sprite);
   sprite.scale.set((size * canvas.width) / canvas.height, size, 1);
   return sprite;
 }
@@ -142,45 +163,59 @@ export interface Chip {
   /** Called every frame with the elapsed time in seconds. */
   tick(t: number): void;
   setActive(id: string | null): void;
+  /** Lid opening, 0 = closed, 1 = gone. Also fades out the idle spin. */
+  setLid(p: number): void;
   pose(id: string | null): CameraPose;
   camera: PerspectiveCamera;
 }
 
 export function createChip(canvas: HTMLCanvasElement): Chip {
+  const shadows = window.innerWidth >= 760;
   const renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.toneMapping = ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 0.95;
 
   const scene = new Scene();
-  scene.fog = new FogExp2(BG, 0.045);
+  // Deep blue fog, so the far edge of the board melts into the haze behind it.
+  scene.fog = new FogExp2(0x0a0e1e, 0.018);
+  scene.background = new Color(0x0a0e1e);
+  // Soft studio reflections for the metal lid and the glossy silicon, generated in code.
+  const pmrem = new PMREMGenerator(renderer);
+  scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+  pmrem.dispose();
 
   const camera = new PerspectiveCamera(42, 1, 0.05, 200);
 
   const faint = lineMat(WHITE, 0.14);
   const mid = lineMat(WHITE, 0.38);
-  const strong = lineMat(WHITE, 0.62);
   const copper = lineMat(COPPER, 0.55);
   const copperDim = lineMat(COPPER, 0.3);
 
   const rand = rng(7);
 
-  // ---------- ground ----------
-  const ground = new Lines();
-  const G = 40;
-  for (let i = -G; i <= G; i += 2) {
-    ground.seg(i, -0.6, -G, i, -0.6, G).seg(-G, -0.6, i, G, -0.6, i);
-  }
-  scene.add(ground.build(faint));
-
   // ---------- die slab ----------
-  const slab = new Mesh(new BoxGeometry(HALF * 2, 0.3, HALF * 2), new MeshBasicMaterial({ color: 0x07100d }));
+  // Polished silicon with a thin-film sheen, like a real die under light.
+  const slab = new Mesh(
+    new BoxGeometry(HALF * 2, 0.3, HALF * 2),
+    new MeshPhysicalMaterial({
+      color: 0x080a14,
+      metalness: 0.5,
+      roughness: 0.64,
+      envMapIntensity: 0.7,
+      iridescence: 0.3,
+      iridescenceIOR: 1.45,
+      iridescenceThicknessRange: [380, 520],
+      clearcoat: 0.12,
+      clearcoatRoughness: 0.5,
+    }),
+  );
   slab.position.y = -0.15;
   scene.add(slab);
 
   const shell = new Lines();
   shell.box(-HALF, -0.3, -HALF, HALF, 0, HALF);
-  // package substrate under the die
-  shell.box(-HALF - 0.9, -0.6, -HALF - 0.9, HALF + 0.9, -0.3, HALF + 0.9);
-  scene.add(shell.build(strong));
+  scene.add(shell.build(mid));
 
   const seal = new Lines();
   seal.rect(-HALF + 0.08, -HALF + 0.08, HALF - 0.08, HALF - 0.08, 0.002);
@@ -194,35 +229,16 @@ export function createChip(canvas: HTMLCanvasElement): Chip {
   }
   scene.add(surf.build(lineMat(WHITE, 0.05)));
 
-  // ---------- pad ring + bond wires ----------
+  // ---------- pad ring ----------
   const pads = new Lines();
-  const wires = new Lines();
   const PAD = 18;
   for (let p = 70; p <= DIE_SIZE - 70 - PAD; p += 34) {
-    const c = wx(p + PAD / 2);
     pads.dieBox({ x: p, y: 26, w: PAD, h: 26 }, 0.04);
     pads.dieBox({ x: p, y: DIE_SIZE - 52, w: PAD, h: 26 }, 0.04);
     pads.dieBox({ x: 26, y: p, w: 26, h: PAD }, 0.04);
     pads.dieBox({ x: DIE_SIZE - 52, y: p, w: 26, h: PAD }, 0.04);
-    // bond wires arc from the pads down to the package
-    const arc = (x0: number, z0: number, x1: number, z1: number) => {
-      const steps = 8;
-      for (let i = 0; i < steps; i++) {
-        const t0 = i / steps;
-        const t1 = (i + 1) / steps;
-        const h0 = Math.sin(t0 * Math.PI) * 0.35 + (1 - t0) * 0.04 - t0 * 0.3;
-        const h1 = Math.sin(t1 * Math.PI) * 0.35 + (1 - t1) * 0.04 - t1 * 0.3;
-        wires.seg(x0 + (x1 - x0) * t0, h0, z0 + (z1 - z0) * t0, x0 + (x1 - x0) * t1, h1, z0 + (z1 - z0) * t1);
-      }
-    };
-    const o = HALF + 0.65;
-    arc(c, wz(39), c, -o);
-    arc(c, wz(DIE_SIZE - 39), c, o);
-    arc(wx(39), c, -o, c);
-    arc(wx(DIE_SIZE - 39), c, o, c);
   }
   scene.add(pads.build(copper));
-  scene.add(wires.build(copperDim));
 
   // ---------- interconnect ----------
   const routes: [number, number][][] = [
@@ -300,7 +316,7 @@ export function createChip(canvas: HTMLCanvasElement): Chip {
   const detailMid = new Lines();
   const detailFaint = new Lines();
 
-  for (const b of blocks) {
+  for (const b of [...blocks, ...dieOnly]) {
     const h = b.height * LIFT;
     const color = new Color(b.color);
     const frame = new Lines().dieBox(b.rect, h).build(lineMat(color.getHex(), 0.55));
@@ -350,7 +366,7 @@ export function createChip(canvas: HTMLCanvasElement): Chip {
   scene.add(detailMid.build(mid));
   scene.add(detailFaint.build(faint));
 
-  function blockDetail(b: Block, h: number, L: { mid: Lines; faint: Lines; accent: Lines }) {
+  function blockDetail(b: DieBlock, h: number, L: { mid: Lines; faint: Lines; accent: Lines }) {
     const r = b.rect;
     const top = h + 0.002;
     switch (b.kind) {
@@ -431,37 +447,96 @@ export function createChip(canvas: HTMLCanvasElement): Chip {
         }
         break;
       }
+      case 'rom': {
+        // Mask ROM: word lines across, bit lines down, programmed cells as small marks.
+        const x0 = r.x + 12;
+        const x1 = r.x + r.w - 12;
+        const y0 = r.y + 34;
+        const y1 = r.y + r.h - 8;
+        for (let y = y0; y <= y1; y += 6) L.faint.seg(wx(x0), top, wz(y), wx(x1), top, wz(y));
+        for (let x = x0; x <= x1; x += 8) L.faint.seg(wx(x), top, wz(y0), wx(x), top, wz(y1));
+        for (let x = x0; x < x1; x += 8)
+          for (let y = y0; y < y1; y += 6)
+            if (rand() > 0.55) L.accent.dieBox({ x: x + 2, y: y + 1.5, w: 4, h: 3 }, 0.03, h);
+        break;
+      }
+      case 'afe': {
+        // Capacitor DAC array (nested plates) and a resistor ladder.
+        const cx = r.x + r.w * 0.36;
+        const cy = r.y + 36 + (r.h - 48) / 2;
+        for (let k = 1; k <= 5; k++) {
+          const half = k * 12;
+          L.mid.rect(wx(cx - half), wz(cy - half * 0.8), wx(cx + half), wz(cy + half * 0.8), h + 0.004 + k * 0.012);
+        }
+        const lx = r.x + r.w * 0.78;
+        let y = r.y + 40;
+        let left = true;
+        while (y < r.y + r.h - 14) {
+          const nx = left ? lx - 14 : lx + 14;
+          L.accent.seg(wx(left ? lx + 14 : lx - 14), top, wz(y), wx(nx), top, wz(y + 8));
+          y += 8;
+          left = !left;
+        }
+        L.faint.dieBox({ x: lx - 22, y: r.y + 34, w: 44, h: r.h - 44 }, 0.04, h);
+        break;
+      }
     }
   }
 
-  // ---------- drawing annotations ----------
-  const dims = new Lines();
-  const dz = HALF + 1.4;
-  dims.seg(-HALF, -0.6, dz, HALF, -0.6, dz);
-  dims.seg(-HALF, -0.6, dz - 0.15, -HALF, -0.6, dz + 0.15).seg(HALF, -0.6, dz - 0.15, HALF, -0.6, dz + 0.15);
-  dims.seg(-HALF, -0.3, HALF, -HALF, -0.6, dz).seg(HALF, -0.3, HALF, HALF, -0.6, dz);
-  const dx = -HALF - 1.4;
-  dims.seg(dx, -0.6, -HALF, dx, -0.6, HALF);
-  dims.seg(dx - 0.15, -0.6, -HALF, dx + 0.15, -0.6, -HALF).seg(dx - 0.15, -0.6, HALF, dx + 0.15, -0.6, HALF);
-  scene.add(dims.build(copperDim));
+  // ---------- package, lights ----------
+  const pkg = createPackage();
+  scene.add(pkg.group);
+  const board = createBoard();
+  scene.add(board.group);
+  const atmosphere = createAtmosphere();
+  scene.add(atmosphere.group);
+  pkg.group.traverse((o) => {
+    if (o instanceof Mesh) o.receiveShadow = o.castShadow = true;
+  });
 
-  const annotations: [string, number, number, number, number?][] = [
-    ['10.000 mm', 0, -0.5, dz + 0.25],
-    ['10.000 mm', dx - 0.9, -0.5, 0],
-    ['S/N SOC-01-0001', HALF + 0.5, -0.2, -HALF - 0.5],
-    ['N3 · M1–M13 · REV A', -HALF - 0.4, -0.2, -HALF - 0.6],
-    ['PITCH 34 µm', HALF + 1.3, -0.5, 2],
-  ];
-  for (const [text, x, y, z] of annotations) {
-    const s = label(text, { size: 0.24, color: '#b07a55' });
-    s.position.set(x, y, z);
-    scene.add(s);
+  // Everything built so far turns together during the idle spin on the first screen.
+  const root = new Group();
+  for (const child of [...scene.children]) root.add(child);
+  scene.add(root);
+
+  // Dark scene: a neutral key light for the metal, plus cold cyan and magenta rim lights.
+  scene.add(new AmbientLight(0xffffff, 0.08));
+  const key = new DirectionalLight(0xffffff, 1.05);
+  key.position.set(6, 12, 8);
+  scene.add(key);
+  // Real shadows from the key light on larger screens; phones skip them to stay smooth.
+  if (shadows) {
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = PCFSoftShadowMap;
+    key.castShadow = true;
+    key.shadow.mapSize.set(2048, 2048);
+    const cam = key.shadow.camera;
+    cam.left = cam.bottom = -30;
+    cam.right = cam.top = 30;
+    cam.near = 1;
+    cam.far = 60;
+    key.shadow.bias = -0.0004;
+    key.shadow.normalBias = 0.02;
+    key.shadow.radius = 3;
   }
+  const rimCyan = new DirectionalLight(0x35e0ff, 0.5);
+  rimCyan.position.set(-20, 6, -14);
+  scene.add(rimCyan);
+  const rimMagenta = new DirectionalLight(0xff3dbb, 0.45);
+  rimMagenta.position.set(24, 5, -18);
+  scene.add(rimMagenta);
+
+  // Glow for the LEDs, the light strips and the signals.
+  const composer = new EffectComposer(renderer);
+  composer.addPass(new RenderPass(scene, camera));
+  const bloom = new UnrealBloomPass(new Vector2(256, 256), 0.7, 0.45, 6);
+  composer.addPass(bloom);
+  composer.addPass(new OutputPass());
 
   // ---------- camera poses ----------
   const centre = (r: Rect) => new Vector3(wx(r.x + r.w / 2), 0, wz(r.y + r.h / 2));
   const poses = new Map<string | null, CameraPose>();
-  poses.set(null, { pos: new Vector3(1.5, 9.5, 12.5), target: new Vector3(0.6, -0.8, 0.6) });
+  poses.set(null, { pos: new Vector3(7, 15, 25), target: new Vector3(1, 0.5, -1) });
   for (const b of blocks) {
     const c = centre(b.rect);
     poses.set(b.id, {
@@ -471,20 +546,47 @@ export function createChip(canvas: HTMLCanvasElement): Chip {
   }
 
   let active: string | null = null;
+  let lid = 0;
+
+  let labelBase = 0.85;
+  let textHalf = 0.5;
+  const labelPos = new Vector3();
 
   return {
     camera,
-    render: () => renderer.render(scene, camera),
+    render: () => composer.render(),
     resize() {
       const w = canvas.clientWidth;
       const h = canvas.clientHeight;
       renderer.setSize(w, h, false);
+      composer.setPixelRatio(renderer.getPixelRatio());
+      composer.setSize(w, h);
+      bloom.resolution.set(w / 2, h / 2);
       camera.aspect = w / h;
       // Wider field of view on narrow screens, so the blocks still fit.
       camera.fov = w < 760 ? 58 : 42;
       camera.updateProjectionMatrix();
+      // Label strength on narrow screens comes from --label-alpha-narrow in global.css.
+      const narrow = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--label-alpha-narrow'));
+      labelBase = w < 760 && !Number.isNaN(narrow) ? narrow : 0.85;
+      // Half-width of the centred text column in screen units (44rem column plus a margin).
+      textHalf = Math.min(1, (352 + 48) / (w / 2));
     },
     tick(t) {
+      // Slow turn of the closed chip on the first screen, settling as the lid opens.
+      root.rotation.y = Math.sin(t * 0.25) * 0.28 * (1 - Math.min(lid * 1.5, 1));
+      // The key light sways on the right side only, so the lid's glint never sits under the text.
+      key.position.set(8 + Math.sin(t * 0.4) * 3, 12, 8);
+      // Labels that land behind the section text fade back, the rest stay at full strength.
+      for (const sprite of labelSprites) {
+        const v = sprite.getWorldPosition(labelPos).project(camera);
+        const behindText = Math.abs(v.x) < textHalf && Math.abs(v.y) < 0.8 && v.z < 1;
+        const mat = sprite.material;
+        const goal = behindText ? labelBase * 0.15 : labelBase;
+        mat.opacity += (goal - mat.opacity) * 0.12;
+      }
+      board.tick(t);
+      atmosphere.tick(t);
       const pos = signalGeo.getAttribute('position') as BufferAttribute;
       let i = 0;
       signalPaths.forEach((path, k) => {
@@ -506,6 +608,10 @@ export function createChip(canvas: HTMLCanvasElement): Chip {
     },
     setActive(id) {
       active = id;
+    },
+    setLid(p) {
+      lid = p;
+      pkg.setLid(p);
     },
     pose(id) {
       return poses.get(id) ?? poses.get(null)!;

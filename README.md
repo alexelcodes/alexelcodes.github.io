@@ -30,6 +30,9 @@ npm run preview  # serve the production build locally
 src/
 ├── data/die.ts                # floorplan, camera views and all section content
 ├── scripts/scene.ts           # 3D die model built from the floorplan
+├── scripts/package.ts         # package around the die: substrate, memory, lid
+├── scripts/board.ts           # motherboard and CPU socket around the package
+├── scripts/atmosphere.ts      # background glow and floating dust
 ├── scripts/main.ts            # scroll camera, HUD and reveal animations
 ├── layouts/Base.astro
 ├── pages/index.astro

@@ -28,6 +28,30 @@ const canonical = new URL(Astro.url.pathname, Astro.site);
     <meta property="og:description" content={description} />
     <meta property="og:url" content={canonical} />
     <meta name="generator" content={Astro.generator} />
+    <script is:inline>
+      // Returning to a section after a reload: keep the page hidden until it is in place,
+      // so the first screen does not flash before the jump.
+      try {
+        if (location.hash || sessionStorage.getItem('section')) {
+          document.documentElement.classList.add('restoring');
+          setTimeout(() => document.documentElement.classList.remove('restoring'), 3000);
+        }
+      } catch (e) {}
+      // The first screen is exactly the visible window. Viewport units disagree between
+      // browsers and modes, so measure it, and only again when the width changes
+      // (a mobile toolbar sliding in and out must not resize it).
+      (() => {
+        const root = document.documentElement;
+        let width = 0;
+        const set = () => {
+          if (innerWidth === width) return;
+          width = innerWidth;
+          root.style.setProperty('--screen-h', innerHeight + 'px');
+        };
+        set();
+        addEventListener('resize', set);
+      })();
+    </script>
   </head>
   <body>
     <slot />
