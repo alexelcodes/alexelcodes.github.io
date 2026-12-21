@@ -200,12 +200,13 @@ function initScene(onSection: (id: string | null) => void) {
   const sections = [null, ...blocks.map((b) => b.id)];
   const poses = sections.map((id) => chip.pose(id));
 
-  // Where the camera wants to be (driven by scroll) and where it is (smoothed).
-  const goal = { pos: poses[0]!.pos.clone(), target: poses[0]!.target.clone() };
+  // Where the camera and the lid want to be (driven by scroll) and where they are (smoothed).
+  const goal = { pos: poses[0]!.pos.clone(), target: poses[0]!.target.clone(), lid: 0 };
   const cam = {
     // The intro starts from straight above the die and swings down into perspective.
     pos: reduceMotion ? goal.pos.clone() : new Vector3(0, 22, 0.01),
     target: goal.target.clone(),
+    lid: 0,
   };
 
   const ease = gsap.parseEase('power2.inOut');
@@ -227,15 +228,15 @@ function initScene(onSection: (id: string | null) => void) {
         onUpdate: (self) => {
           blend(poses[i - 1]!, poses[i]!, self.progress);
           // The lid rolls off during the first part of the first flight.
-          if (i === 1) chip.setLid(Math.min(self.progress * 1.4, 1));
+          if (i === 1) goal.lid = Math.min(self.progress * 1.4, 1);
         },
         onLeave: () => {
           blend(poses[i - 1]!, poses[i]!, 1);
-          if (i === 1) chip.setLid(1);
+          if (i === 1) goal.lid = 1;
         },
         onLeaveBack: () => {
           blend(poses[i - 1]!, poses[i]!, 0);
-          if (i === 1) chip.setLid(0);
+          if (i === 1) goal.lid = 0;
         },
       });
     }
@@ -267,6 +268,7 @@ function initScene(onSection: (id: string | null) => void) {
   const offset = new Vector3();
   const start = performance.now();
   let last = 0;
+  let lastLid = 0;
 
   const frame = () => {
     const t = (performance.now() - start) / 1000;
@@ -277,6 +279,14 @@ function initScene(onSection: (id: string | null) => void) {
     const k = reduceMotion ? 1 : 1 - Math.exp(-dt * (t < 2.5 ? 1.6 : 4));
     cam.pos.lerp(goal.pos, k);
     cam.target.lerp(goal.target, k);
+    // The lid follows in the same way: while Safari folds its toolbar, the page reports a new
+    // scroll position only about every 100 ms, and those steps must not show. A jump straight to
+    // another section, or the last hair's breadth, needs no animation.
+    const jumped = Math.abs(goal.lid - lastLid) > 0.9;
+    lastLid = goal.lid;
+    const gap = goal.lid - cam.lid;
+    cam.lid = jumped || Math.abs(gap) < 0.0005 ? goal.lid : cam.lid + gap * k;
+    chip.setLid(cam.lid);
 
     offset.set(0, 0, 0);
     if (!reduceMotion) {
@@ -326,7 +336,13 @@ export async function init() {
   const setNode = initHud();
   initLoupe();
   balanceChips();
-  addEventListener('resize', balanceChips);
+  // Chip rows depend on the width only, and a mobile toolbar changes just the height.
+  let chipsWidth = innerWidth;
+  addEventListener('resize', () => {
+    if (innerWidth === chipsWidth) return;
+    chipsWidth = innerWidth;
+    balanceChips();
+  });
   if (target) centerOn(target, false);
   // Text fonts change the height of every section, and the 3D labels use the mono font,
   // so wait for fonts (but not forever) before the final measurement.

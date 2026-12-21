@@ -9,8 +9,10 @@ import {
   InstancedMesh,
   Matrix4,
   Mesh,
+  MeshDepthMaterial,
   MeshStandardMaterial,
   SRGBColorSpace,
+  type Material,
 } from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 
@@ -176,11 +178,11 @@ function lidGeometry() {
     }
   }
   const geo = new BufferGeometry();
-  geo.setAttribute('position', new BufferAttribute(base.slice(), 3));
+  geo.setAttribute('position', new BufferAttribute(base, 3));
   geo.setAttribute('uv', new BufferAttribute(uv, 2));
   geo.setIndex(index);
   geo.computeVertexNormals();
-  return { geo, base };
+  return geo;
 }
 
 export function createPackage(): Package {
@@ -236,9 +238,16 @@ export function createPackage(): Package {
   const metal = { color: 0xffffff, metalness: 1, roughness: 0.36, envMapIntensity: 0.8, transparent: true };
   const lidMat = new MeshStandardMaterial({ ...metal, map: lidTexture(true), side: FrontSide });
   const backMat = new MeshStandardMaterial({ ...metal, map: lidTexture(false), side: BackSide });
-  const { geo, base } = lidGeometry();
+  const geo = lidGeometry();
   const lidHolder = new Group();
-  lidHolder.add(new Mesh(geo, lidMat), new Mesh(geo, backMat));
+  const depthMat = new MeshDepthMaterial();
+  const sheets = [lidMat, backMat].map((mat) => new Mesh(geo, mat));
+  for (const sheet of sheets) {
+    sheet.customDepthMaterial = depthMat;
+    // The bend happens on the GPU, so the stored bounds only fit the closed lid.
+    sheet.frustumCulled = false;
+  }
+  lidHolder.add(...sheets);
   group.add(lidHolder);
 
   // The sheet is peeled back from the front-right corner, like the lid of a tin can.
@@ -249,38 +258,61 @@ export function createPackage(): Package {
   const az = -Math.SQRT1_2;
   const U_MAX = (LID.x0 - LID.x1) * ax + (LID.z0 - LID.z1) * az;
   const BEND = 3.2;
-  const pos = geo.getAttribute('position') as BufferAttribute;
-  const arr = pos.array as Float32Array;
+  const fold = { foldFront: { value: 0 }, foldAngle: { value: 0 } };
+  const f = (v: number) => v.toFixed(6);
 
-  function peel(front: number, maxAngle: number) {
-    const arc = BEND * maxAngle;
-    for (let v = 0; v < arr.length; v += 3) {
-      const x0 = base[v]!;
-      const y0 = base[v + 1]!;
-      const z0 = base[v + 2]!;
-      const u = (x0 - LID.x1) * ax + (z0 - LID.z1) * az;
-      const l = front - u;
-      if (l <= 0) {
-        arr[v] = x0;
-        arr[v + 1] = y0;
-        arr[v + 2] = z0;
-        continue;
-      }
-      const theta = Math.min(l / BEND, maxAngle);
-      const rest = Math.max(l - arc, 0);
+  // The vertex shader bends the sheet: the grid is uploaded once, and a scroll step only changes
+  // the two numbers above. Rebuilding the grid on every step stalls phones.
+  const bend = /* glsl */ `
+    uniform float foldFront;
+    uniform float foldAngle;
+
+    void bendLid(inout vec3 p, inout vec3 n) {
+      const vec2 a = vec2(${f(ax)}, ${f(az)});
+      float u = dot(p.xz - vec2(${f(LID.x1)}, ${f(LID.z1)}), a);
+      float l = foldFront - u;
+      if (l <= 0.0) return;
+      float arc = ${f(BEND)} * foldAngle;
+      float theta = min(l / ${f(BEND)}, foldAngle);
+      float rest = max(l - arc, 0.0);
+      float sn = sin(theta);
+      float cs = cos(theta);
       // Position of the sheet's base line in the (along a, up) plane, relative to the fold start.
-      const s = BEND * Math.sin(theta) + rest * Math.cos(theta);
-      const h = BEND * (1 - Math.cos(theta)) + rest * Math.sin(theta);
+      float s = ${f(BEND)} * sn + rest * cs;
+      float h = ${f(BEND)} * (1.0 - cs) + rest * sn;
       // Relief offset along the bent normal (sin, cos).
-      const relief = y0 - SUB_TOP;
-      const along = front - s + relief * Math.sin(theta);
-      arr[v] = x0 + ax * (along - u);
-      arr[v + 1] = SUB_TOP + h + relief * Math.cos(theta);
-      arr[v + 2] = z0 + az * (along - u);
+      float relief = p.y - (${f(SUB_TOP)});
+      p.xz += a * (foldFront - s + relief * sn - u);
+      p.y = ${f(SUB_TOP)} + h + relief * cs;
+      // The normal turns with the sheet. Inside the fold the relief is also squeezed along the
+      // bend, which makes its slopes steeper.
+      float na = dot(n.xz, a);
+      float steep = na / (l < arc ? 1.0 - relief / ${f(BEND)} : 1.0);
+      n.xz += a * (steep * cs + n.y * sn - na);
+      n.y = n.y * cs - steep * sn;
+      n = normalize(n);
     }
-    pos.needsUpdate = true;
-    geo.computeVertexNormals();
-  }
+  `;
+  const bendable = (mat: Material) => {
+    mat.onBeforeCompile = (shader) => {
+      Object.assign(shader.uniforms, fold);
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', `#include <common>\n${bend}`)
+        .replace(
+          '#include <beginnormal_vertex>',
+          `#include <beginnormal_vertex>
+          vec3 unbent = position;
+          bendLid(unbent, objectNormal);`,
+        )
+        .replace(
+          '#include <begin_vertex>',
+          `#include <begin_vertex>
+          vec3 unusedNormal = vec3(0.0, 1.0, 0.0);
+          bendLid(transformed, unusedNormal);`,
+        );
+    };
+  };
+  for (const mat of [lidMat, backMat, depthMat]) bendable(mat);
 
   let last = -1;
 
@@ -291,7 +323,8 @@ export function createPackage(): Package {
       last = p;
       // The fold travels across the whole lid while the bend slowly opens up past vertical.
       const t = smooth(0, 0.7, p);
-      peel(t * (U_MAX + 2), 0.2 + t * 1.9);
+      fold.foldFront.value = t * (U_MAX + 2);
+      fold.foldAngle.value = 0.2 + t * 1.9;
       // As the last of it comes free, the sheet drifts up and away to the left and fades out.
       const away = smooth(0.5, 1, p);
       lidHolder.position.set(-away * 12, away * 7, -away * 5);

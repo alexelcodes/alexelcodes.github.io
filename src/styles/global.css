@@ -86,6 +86,8 @@ h2 {
   inset: 0;
   width: 100%;
   height: 100%;
+  /* As tall as the screen with the mobile toolbar folded away, so the toolbar never resizes it. */
+  height: 100lvh;
   display: block;
   opacity: 0;
   transition: opacity 1.2s ease;
@@ -154,7 +156,8 @@ h2 {
 
 .hud-word {
   display: inline-block;
-  max-width: 10rem;
+  /* Just above the real width, so the fold starts moving at once. */
+  max-width: 6rem;
   overflow: hidden;
   white-space: nowrap;
   transition:
@@ -1265,10 +1268,9 @@ html {
   }
 
   html.scrolled .hud-id {
-    /* A 44px circle, same as the other header buttons. */
-    width: 2.75rem;
-    padding: 0;
-    justify-content: center;
+    /* A 44px circle like the other header buttons: padding + mark + 1px borders. The width itself
+       stays automatic, because a fixed one cannot animate and the capsule would snap shut. */
+    padding: 0 calc(0.675rem - 1px);
   }
 }
 

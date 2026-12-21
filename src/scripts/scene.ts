@@ -548,6 +548,8 @@ export function createChip(canvas: HTMLCanvasElement): Chip {
   let active: string | null = null;
   let lid = 0;
 
+  let width = 0;
+  let height = 0;
   let labelBase = 0.85;
   let textHalf = 0.5;
   const labelPos = new Vector3();
@@ -558,6 +560,10 @@ export function createChip(canvas: HTMLCanvasElement): Chip {
     resize() {
       const w = canvas.clientWidth;
       const h = canvas.clientHeight;
+      // New buffers are expensive: skip resize events that leave the canvas as it was.
+      if (w === width && h === height) return;
+      width = w;
+      height = h;
       renderer.setSize(w, h, false);
       composer.setPixelRatio(renderer.getPixelRatio());
       composer.setSize(w, h);

@@ -155,8 +155,8 @@ export const blocks: Block[] = [
     projects: [
       {
         title: 'RISC-V on FPGA',
-        summary: 'A custom RV32I soft-core processor written in VHDL, verified in simulation and running on a PYNQ-Z2 board.',
-        tags: ['VHDL', 'RISC-V', 'Vivado'],
+        summary: 'A custom RV32I soft-core processor in VHDL, built module by module with self-checking testbenches and targeting a PYNQ-Z2 board.',
+        tags: ['VHDL', 'RISC-V', 'GHDL'],
         url: repo('riscv-fpga'),
       },
       {
@@ -219,7 +219,7 @@ export const blocks: Block[] = [
     view: [2.8, 2.6, 3.6],
     nav: 'Skills',
     title: 'Skills',
-    lead: 'What I reach for when I build something.',
+    lead: 'Languages and tools I work with.',
     groups: [
       { name: 'Languages', items: ['C', 'VHDL', 'Python', 'Bash', 'SQL'] },
       { name: 'Embedded', items: ['Embedded Linux', 'FreeRTOS', 'ESP-IDF', 'GDB', 'MQTT', 'BLE'] },
