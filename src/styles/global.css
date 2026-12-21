@@ -778,6 +778,11 @@ html:has(#scene.ready) .section:not(.in) > * {
   color: var(--c, var(--accent));
 }
 
+/* Lighter than the section colour: these labels stand on a block of the same colour. */
+.group h3 {
+  color: color-mix(in srgb, var(--c, var(--accent)) 45%, #fff);
+}
+
 .group .chips {
   margin: 0 auto;
 }
