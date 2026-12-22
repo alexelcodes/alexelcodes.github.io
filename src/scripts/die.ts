@@ -1,24 +1,20 @@
 import {
   AdditiveBlending,
   BoxGeometry,
-  BufferAttribute,
   BufferGeometry,
   CanvasTexture,
   Color,
-  CurvePath,
   Float32BufferAttribute,
   Group,
   InstancedMesh,
+  Line,
   LineBasicMaterial,
-  LineCurve3,
   LineSegments,
   Matrix4,
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
   PlaneGeometry,
-  Points,
-  PointsMaterial,
   RepeatWrapping,
   SRGBColorSpace,
   Sprite,
@@ -28,6 +24,7 @@ import {
 } from 'three';
 import { S } from './components';
 import { Model, modelMaterial } from './model';
+import { createSignals } from './signals';
 import { blocks, decor, dieOnly, DIE_SIZE, LAYER, UNITS_PER_MM, type DieBlock, type Rect } from '../data/die';
 
 // World units are millimetres. The die is centred on the origin and lies in the XZ plane,
@@ -58,32 +55,66 @@ function rng(seed: number) {
 
 // ---------- labels ----------
 
-/** All text labels, so their strength can follow the screen size and the section text. */
-export const labelSprites: Sprite[] = [];
+/** Name floating above a block, tied to it by a thin line. The scene decides when it shows. */
+export interface Callout {
+  text: Sprite;
+  line: Line<BufferGeometry, LineBasicMaterial>;
+  dot: Sprite;
+  /** Width of the text divided by its height. */
+  ratio: number;
+}
 
-/** Text label rendered into a sprite, sized in millimetres. */
-function label(text: string, opts: { size?: number; color?: string; weight?: number } = {}) {
-  const { size = 0.16, color = '#9fb5ad', weight = 500 } = opts;
+export const callouts: Callout[] = [];
+
+function callout(name: string, color: string, x: number, y: number, z: number, lift: number) {
   const px = 64;
-  const font = `${weight} ${px}px "JetBrains Mono Variable", ui-monospace, monospace`;
+  const font = `500 ${px}px "JetBrains Mono Variable", ui-monospace, monospace`;
   const canvas = document.createElement('canvas');
   const ctx = canvas.getContext('2d')!;
-  ctx.font = font;
-  const w = Math.ceil(ctx.measureText(text).width) + 8;
-  canvas.width = w;
-  canvas.height = px + 16;
-  ctx.font = font;
-  ctx.fillStyle = color;
-  ctx.textBaseline = 'middle';
-  ctx.fillText(text, 4, canvas.height / 2);
+  const setup = () => {
+    ctx.font = font;
+    ctx.letterSpacing = '8px';
+    ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round';
+  };
+  setup();
+  const pad = 14;
+  canvas.width = Math.ceil(ctx.measureText(name).width) - 8 + pad * 2;
+  canvas.height = px + pad * 2;
+  setup();
+  // A faint dark edge keeps the letters readable on bright parts of the board.
+  ctx.lineWidth = 8;
+  ctx.strokeStyle = 'rgba(5, 8, 14, 0.55)';
+  ctx.strokeText(name, pad, canvas.height / 2);
+  ctx.fillStyle = `#${new Color(color).lerp(new Color(0xffffff), 0.7).getHexString()}`;
+  ctx.fillText(name, pad, canvas.height / 2);
   const tex = new CanvasTexture(canvas);
   tex.colorSpace = SRGBColorSpace;
   tex.anisotropy = 4;
-  const mat = new SpriteMaterial({ map: tex, transparent: true, depthWrite: false, opacity: 0.85, toneMapped: false });
-  const sprite = new Sprite(mat);
-  labelSprites.push(sprite);
-  sprite.scale.set((size * canvas.width) / canvas.height, size, 1);
-  return sprite;
+  const style = { transparent: true, depthWrite: false, depthTest: false, opacity: 0, toneMapped: false, sizeAttenuation: false };
+  const text = new Sprite(new SpriteMaterial({ ...style, map: tex }));
+  text.center.set(0.5, -0.1);
+  text.position.set(x, y + lift, z);
+  const line = new Line(
+    new BufferGeometry().setFromPoints([new Vector3(x, y, z), new Vector3(x, y + lift, z)]),
+    new LineBasicMaterial({ color, transparent: true, depthWrite: false, opacity: 0, toneMapped: false }),
+  );
+  const dot = new Sprite(new SpriteMaterial({ ...style, map: dotTexture(), color }));
+  dot.position.set(x, y, z);
+  callouts.push({ text, line, dot, ratio: canvas.width / canvas.height });
+  return [text, line, dot];
+}
+
+/** Round end of a callout line. */
+function dotTexture() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 32;
+  const ctx = c.getContext('2d')!;
+  ctx.beginPath();
+  ctx.arc(16, 16, 13, 0, Math.PI * 2);
+  ctx.fillStyle = '#fff';
+  ctx.fill();
+  return new CanvasTexture(c);
 }
 
 // ---------- surface patterns ----------
@@ -338,30 +369,6 @@ function outline(r: Rect, h: number, color: Color) {
   );
 }
 
-function polyline(points: [number, number][]) {
-  const path = new CurvePath<Vector3>();
-  for (let i = 0; i < points.length - 1; i++) {
-    const [a, b] = [points[i]!, points[i + 1]!];
-    path.add(new LineCurve3(new Vector3(wx(a[0]), 0.06, wz(a[1])), new Vector3(wx(b[0]), 0.06, wz(b[1]))));
-  }
-  return path;
-}
-
-/** Soft round glow for the signals. */
-function glowDot() {
-  const c = document.createElement('canvas');
-  c.width = c.height = 64;
-  const ctx = c.getContext('2d')!;
-  const g = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
-  g.addColorStop(0, 'rgba(255, 255, 255, 1)');
-  g.addColorStop(0.18, 'rgba(210, 232, 255, 0.95)');
-  g.addColorStop(0.45, 'rgba(110, 170, 255, 0.28)');
-  g.addColorStop(1, 'rgba(77, 141, 255, 0)');
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, 64, 64);
-  return new CanvasTexture(c);
-}
-
 /**
  * Thin glass layers over the metal give silicon its colours, which shift with the viewing angle.
  * Kept faint here, so every block still shows the colour of its layer.
@@ -393,9 +400,9 @@ export function createDie(): Die {
 
   const surface = (kind: Pattern) => {
     const map = patternTile(kind, rich ? 8 : 2);
-    const mat = new MeshStandardMaterial({ map, vertexColors: true, metalness: 0.78, roughness: 0.42, envMapIntensity: 0.85 });
+    const mat = new MeshStandardMaterial({ map, vertexColors: true, metalness: 0.78, roughness: 0.38, envMapIntensity: 0.95 });
     // The drawn wires and cells also stand out a little, so light plays on them up close.
-    if (rich) Object.assign(mat, { bumpMap: map, bumpScale: 0.9 });
+    if (rich) Object.assign(mat, { bumpMap: map, bumpScale: 0.6 });
     return sheen(mat);
   };
 
@@ -502,24 +509,33 @@ export function createDie(): Die {
       solids.metal.flat({ x: x - 1.5, y: y - 9, w: 3, h: 18 }, 0.008, copper);
     }
 
-  // Signals travelling along the buses.
-  const signalPaths = (
-    [
-      [[60, 395], [705, 395], [705, 785], [940, 785]],
-      [[940, 395], [475, 395], [475, 60]],
-      [[60, 785], [705, 785], [705, 60]],
-      [[940, 395], [60, 395]],
-      [[705, 60], [705, 785], [60, 785]],
-    ] as [number, number][][]
-  ).map(polyline);
-  const signalGeo = new BufferGeometry();
-  signalGeo.setAttribute('position', new Float32BufferAttribute(new Float32Array(signalPaths.length * 6), 3));
-  const signals = new Points(
-    signalGeo,
-    new PointsMaterial({ size: 0.34, map: glowDot(), transparent: true, depthWrite: false, blending: AdditiveBlending, toneMapped: false }),
+  // Signals travelling along the buses, each on its own track.
+  const ice = [new Color(0x5aa2ff), new Color(0x35e0ff)];
+  const lines: [number, number][][] = [
+    [[60, 395], [705, 395], [705, 785], [940, 785]],
+    [[940, 395], [475, 395], [475, 60]],
+    [[60, 785], [705, 785], [705, 60]],
+    [[940, 395], [60, 395]],
+    [[705, 60], [705, 785], [60, 785]],
+  ];
+  const signals = createSignals(
+    lines.flatMap((line, k) =>
+      [k * 4 - 8, ((k + 2) % 5) * 4 - 8].map((off, second) => ({
+        path: line.map(([x, y], i): [number, number] => {
+          // Only the tracks move apart, the ends stay where the buses end.
+          const [px, py] = line[i - 1] ?? line[i + 1]!;
+          const [nx, ny] = line[i + 1] ?? line[i - 1]!;
+          return [wx(x + (px === x || nx === x ? off : 0)), wz(y + (py === y || ny === y ? off : 0))];
+        }),
+        color: ice[(k + second) % 2]!,
+        speed: 0.8 + ((k * 3 + second * 2) % 5) * 0.16,
+        offset: k * 5.3 + second * 6.1,
+        gap: 8 + ((k + second * 2) % 4),
+      })),
+    ),
+    { y: 0.032, line: 0.02, glow: 0.24, tail: 1.8, power: [4, 0.3] },
   );
-  signals.frustumCulled = false;
-  group.add(signals);
+  group.add(signals.mesh);
 
   // ---------- functional blocks ----------
   const highlight = new Map<string, { edge: LineBasicMaterial; fill: MeshBasicMaterial }>();
@@ -544,14 +560,7 @@ export function createDie(): Die {
     group.add(edge, fill);
     highlight.set(b.id, { edge: edge.material as LineBasicMaterial, fill: fill.material });
 
-    const tag = label(b.name.toUpperCase(), { size: 0.2, color: b.color, weight: 600 });
-    // Both lines grow upwards from the block's far edge, so the macros in front never cut into them.
-    tag.center.set(0, -0.55);
-    tag.position.set(wx(b.rect.x) + 0.05, h + 0.05, wz(b.rect.y) + 0.02);
-    const inst = label(`${b.inst} (${b.rect.x},${b.rect.y})`, { size: 0.1 });
-    inst.center.set(0, 0);
-    inst.position.set(wx(b.rect.x) + 0.05, h + 0.05, wz(b.rect.y) + 0.02);
-    group.add(tag, inst);
+    group.add(...callout(b.name.toUpperCase(), b.color, wx(b.rect.x + b.rect.w / 2), h + 0.01, wz(b.rect.y + b.rect.h * 0.28), 0.28));
   }
 
   for (const d of decor) {
@@ -562,10 +571,7 @@ export function createDie(): Die {
     else
       for (let x = r.x + 7; x < r.x + r.w - 8; x += 11)
         solids.metal.die({ x, y: r.y + 6, w: 6, h: r.h - 12 }, 0.03, 0.08, tint(copper, 0.8), 0.01);
-    const tag = label(d.name, { size: 0.13 });
-    tag.center.set(0, 0);
-    tag.position.set(wx(r.x) + 0.04, 0.16, wz(r.y) + 0.02);
-    group.add(tag);
+    group.add(...callout(d.name, '#9fb0cc', wx(r.x + r.w / 2), 0.12, wz(r.y + r.h * 0.28), 0.2));
   }
 
   for (const kind of ['logic', 'sram', 'caps', 'fill'] as const) {
@@ -577,7 +583,7 @@ export function createDie(): Die {
   group.add(groundShade([...blocks, ...dieOnly, ...decor].map((b) => b.rect)));
   group.add(
     solids.stack.build(new MeshStandardMaterial({ map: stackTexture(rich ? 8 : 2), vertexColors: true, metalness: 0.55, roughness: 0.38 })),
-    solids.metal.build(new MeshStandardMaterial({ vertexColors: true, metalness: 1, roughness: 0.3, envMapIntensity: 1.1 })),
+    solids.metal.build(new MeshStandardMaterial({ vertexColors: true, metalness: 1, roughness: 0.32, envMapIntensity: 0.62 })),
   );
 
   /** Square spiral inductor in thick top metal, centred on (cx, cy) in die units. */
@@ -794,16 +800,7 @@ export function createDie(): Die {
       active = id;
     },
     tick(t) {
-      const pos = signalGeo.getAttribute('position') as BufferAttribute;
-      let i = 0;
-      signalPaths.forEach((path, k) => {
-        for (let j = 0; j < 2; j++) {
-          const p = path.getPointAt((t * (0.08 + k * 0.015) + j * 0.5 + k * 0.17) % 1);
-          pos.setXYZ(i++, p.x, p.y, p.z);
-        }
-      });
-      pos.needsUpdate = true;
-
+      signals.tick(t);
       for (const [id, { edge, fill }] of highlight) {
         const on = id === active;
         edge.opacity += ((on ? 1 : active ? 0.25 : 0.45) - edge.opacity) * 0.12;

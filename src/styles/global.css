@@ -1,8 +1,6 @@
 :root {
   /* Text readability, one set for phone and desktop. Tune these numbers. */
   --scrim-alpha: 0.2; /* dark backdrop behind a section's text, 0..1 */
-  --heading-blur: 24px; /* glow behind big headings: size */
-  --heading-alpha: 0.45; /* glow behind big headings: strength, 0..1 */
   --lead-rim-alpha: 0.9; /* line under a heading: tight dark outline, 0..1 */
   --lead-halo-blur: 6px; /* line under a heading: soft dark glow size */
   --lead-halo-alpha: 0.6; /* line under a heading: soft dark glow strength */
@@ -12,10 +10,9 @@
   --body-halo-blur: 6px; /* paragraphs: soft dark glow size */
   --body-halo-alpha: 0.6; /* paragraphs: soft dark glow strength */
   --body-color: #eef2f8;
-  --glass-alpha: 0.35; /* frosted panel under the About text, 0..1 */
-  --hero-glass-alpha: 0.15; /* lighter panel under the hero line, 0..1 */
-  --hero-glass-blur: 2px;
-  --label-alpha-narrow: 0.85; /* 3D block labels on screens under 760px (read by scene.ts) */
+  --glass-alpha: 0.35; /* frosted panels under the text, 0..1 */
+  --hero-glass-alpha: 0.45; /* the panel under the hero line lies on the bright lid, so it is a little darker */
+  --panel-blur: 8px; /* text panels and the hero line: how much they blur the scene */
   --bg: #050807;
   --ink: #f0f4fa;
   --ink-dim: #c4cedc;
@@ -81,6 +78,29 @@ h2 {
 
 /* ---------- Fixed layers ---------- */
 
+/* The light behind the page while the 3D scene is being prepared, in the scene's own deep blue.
+   The scene fades in over it, and then the light is no longer drawn. */
+html::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  height: 100lvh;
+  z-index: -1;
+  background: radial-gradient(
+    ellipse max(85vw, 36rem) 75% at 50% 38%,
+    rgb(16 42 94),
+    rgb(12 32 74) 25%,
+    rgb(8 20 47) 52%,
+    rgb(6 12 25) 78%,
+    var(--bg)
+  );
+}
+
+html:has(#scene.ready)::before {
+  visibility: hidden;
+  transition: visibility 0s 1.2s;
+}
+
 #scene {
   position: fixed;
   inset: 0;
@@ -125,7 +145,7 @@ h2 {
   display: flex;
   align-items: center;
   gap: 2rem;
-  font: 500 0.78rem/1 var(--mono);
+  font: 500 0.8125rem/1 var(--mono);
 }
 
 .hud a {
@@ -143,8 +163,8 @@ h2 {
   border: 1px solid var(--line);
   border-radius: 999px;
   background: rgb(8 11 18 / 0.62);
-  backdrop-filter: blur(14px) saturate(140%);
   -webkit-backdrop-filter: blur(14px) saturate(140%);
+  backdrop-filter: blur(14px) saturate(140%);
   font: 600 1rem/1 var(--sans);
   letter-spacing: -0.01em;
   transition:
@@ -206,8 +226,8 @@ html.scrolled .hud-id {
   border: 1px solid var(--line);
   border-radius: 999px;
   background: rgb(8 11 18 / 0.62);
-  backdrop-filter: blur(14px) saturate(140%);
   -webkit-backdrop-filter: blur(14px) saturate(140%);
+  backdrop-filter: blur(14px) saturate(140%);
 }
 
 .hud-nav a {
@@ -269,8 +289,8 @@ html.scrolled .hud-id {
   border: 1px solid var(--line);
   border-radius: 999px;
   background: rgb(8 11 18 / 0.62);
-  backdrop-filter: blur(14px) saturate(140%);
   -webkit-backdrop-filter: blur(14px) saturate(140%);
+  backdrop-filter: blur(14px) saturate(140%);
   color: var(--ink);
   cursor: pointer;
 }
@@ -373,36 +393,46 @@ html.scrolled .hud-id {
   }
 }
 
+/* The main buttons have a little volume: light from above, a thin top edge and a soft shadow. */
+.btn-primary,
+.btn-dark {
+  --btn-shade: inset 0 1px 0 rgb(255 255 255 / 0.35), 0 6px 18px rgb(3 5 10 / 0.45);
+  box-shadow: var(--btn-shade);
+}
+
 .btn-primary {
-  background: var(--accent);
+  --btn: var(--accent);
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--btn) 84%, #fff),
+    color-mix(in srgb, var(--btn) 92%, #000)
+  );
   color: #06122b;
-  box-shadow: 0 0 28px rgb(77 141 255 / 0.35);
 }
 
 @media (hover: hover) {
-  .btn-primary:hover {
-    box-shadow: 0 0 40px rgb(77 141 255 / 0.55);
+  .btn-primary:hover,
+  .btn-dark:hover {
+    box-shadow:
+      var(--btn-shade),
+      0 0 32px color-mix(in srgb, var(--btn) var(--btn-glow, 45%), transparent);
   }
 }
 
 .btn-dark {
-  background: #1c212b;
+  --btn-shade: inset 0 1px 0 rgb(255 255 255 / 0.16), 0 6px 18px rgb(3 5 10 / 0.45);
+  /* Glow on hover: the button's own steel tone, light enough to show on the dark board. */
+  --btn: #71809d;
+  --btn-glow: 65%;
+  background: linear-gradient(180deg, #2b323f, #171b24);
   color: #e6ecf5;
-  box-shadow: 0 0 28px rgb(160 175 200 / 0.18);
-}
-
-@media (hover: hover) {
-  .btn-dark:hover {
-    background: #222834;
-    box-shadow: 0 0 40px rgb(160 175 200 / 0.32);
-  }
 }
 
 .btn-ghost {
   border: 1px solid var(--line-strong);
   background: rgb(5 8 7 / 0.55);
-  backdrop-filter: blur(6px);
   -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
 }
 
 @media (hover: hover) {
@@ -419,16 +449,71 @@ html.scrolled .hud-id {
   border: 1px solid var(--line);
   border-radius: 999px;
   background: rgb(8 11 18 / 0.62);
-  backdrop-filter: blur(14px) saturate(140%);
   -webkit-backdrop-filter: blur(14px) saturate(140%);
+  backdrop-filter: blur(14px) saturate(140%);
   padding: 0 1.1rem 0 0.95rem;
   color: var(--ink);
-  font: 500 0.78rem/1 var(--mono);
+  font: 500 0.8125rem/1 var(--mono);
 }
 
 /* At the very top the logo leads where you already are, so it stays plain there. */
 html:not(.scrolled) .hud-id {
   cursor: default;
+}
+
+/* Wide screens: once the page moves, GitHub folds into a round button in step with the logo, and
+   the section menu slides over to keep the same gap. The button stands outside the row, so only
+   the menu's transform changes and its text glides evenly. */
+@media (width >= 1080px) {
+  .hud {
+    --cta-open: 6.7rem;
+    --cta-round: 2.6rem;
+  }
+
+  .hud-nav {
+    margin-right: calc(var(--cta-open) + 2rem);
+    transition: transform 0.35s ease;
+  }
+
+  html.scrolled .hud-nav {
+    transform: translateX(calc(var(--cta-open) - var(--cta-round)));
+  }
+
+  .hud .hud-cta {
+    position: absolute;
+    right: 0;
+    width: var(--cta-open);
+    padding-right: 0;
+    overflow: hidden;
+    transition:
+      width 0.35s ease,
+      padding-left 0.35s ease,
+      background-color 0.2s,
+      border-color 0.2s;
+  }
+
+  html.scrolled .hud .hud-cta {
+    width: var(--cta-round);
+    /* The icon ends up in the middle of the circle. */
+    padding-left: calc((var(--cta-round) - 1.1rem) / 2 - 1px);
+  }
+
+  .hud-cta-icon {
+    transition: transform 0.35s ease;
+  }
+
+  /* As large as the logo's mark on the other side. */
+  html.scrolled .hud-cta-icon {
+    transform: scale(1.18);
+  }
+
+  .hud-cta-label {
+    transition: opacity 0.25s ease;
+  }
+
+  html.scrolled .hud-cta-label {
+    opacity: 0;
+  }
 }
 
 /* Header controls answer the pointer quietly, like the menu items: the glass lightens
@@ -493,6 +578,7 @@ main {
   max-width: 44rem;
 }
 
+.section > h2,
 .section > .projects,
 .section > .more {
   max-width: 64rem;
@@ -516,12 +602,37 @@ main {
 
 h1 {
   font-size: clamp(3.4rem, 11vw, 9rem);
-  text-shadow: 0 2px var(--heading-blur) rgb(5 8 7 / var(--heading-alpha));
+  color: #fff;
+  /* A finer contour than in the sections: the first screen stays calm. */
+  --rim: rgb(4 7 14 / 0.5);
+  text-shadow:
+    1px 0 var(--rim),
+    -1px 0 var(--rim),
+    0 1px var(--rim),
+    0 -1px var(--rim),
+    0 2px 4px rgb(3 5 10 / 0.45),
+    0 6px 18px rgb(3 5 10 / 0.35);
 }
 
 h2 {
-  font-size: clamp(2.8rem, 7.5vw, 6rem);
-  text-shadow: 0 2px var(--heading-blur) rgb(5 8 7 / var(--heading-alpha));
+  /* One size in every section, small enough for the ones that carry the most. */
+  font-size: clamp(2.4rem, 5.5vw, 4.5rem);
+  /* Long headings break into even lines, without a lonely last word. */
+  text-wrap: balance;
+  color: #fff;
+  /* A thin dark contour and a short shadow keep the letters clear on bright parts of the scene. */
+  --rim: rgb(4 7 14 / 0.85);
+  text-shadow:
+    1.5px 0 var(--rim),
+    -1.5px 0 var(--rim),
+    0 1.5px var(--rim),
+    0 -1.5px var(--rim),
+    1px 1px var(--rim),
+    -1px 1px var(--rim),
+    1px -1px var(--rim),
+    -1px -1px var(--rim),
+    0 3px 5px rgb(3 5 10 / 0.75),
+    0 5px 14px rgb(3 5 10 / 0.55);
 }
 
 .lead {
@@ -536,6 +647,7 @@ h2 {
 }
 
 .body {
+  text-wrap: pretty;
   margin: 1rem 0 0;
   color: var(--body-color);
   font-size: 1.1rem;
@@ -593,8 +705,8 @@ h2 {
   padding: 0.6rem 0.9rem;
   border: 1px solid var(--line-strong);
   background: rgb(5 8 7 / 0.6);
-  backdrop-filter: blur(6px);
   -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
   font: 500 0.82rem/1 var(--mono);
 }
 
@@ -622,12 +734,13 @@ h2 {
   text-decoration: none;
   border: 1px solid var(--line-strong);
   background: rgb(5 8 7 / 0.7);
-  backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
   transition:
     border-color 0.2s,
     transform 0.2s,
-    background 0.2s;
+    background 0.2s,
+    opacity 0.8s ease;
 }
 
 /* Light frosted glass under longer text, in the style of the header capsules: the scene
@@ -638,13 +751,15 @@ h2 {
   border: 1px solid var(--line);
   border-radius: var(--r-card);
   background: rgb(14 18 28 / var(--glass-alpha));
-  backdrop-filter: blur(16px) saturate(140%);
   -webkit-backdrop-filter: blur(16px) saturate(140%);
+  backdrop-filter: blur(16px) saturate(140%);
 }
 
 .text-card {
   margin-top: 1.875rem;
   padding: 1.25rem 1.5rem;
+  -webkit-backdrop-filter: blur(var(--panel-blur)) saturate(140%);
+  backdrop-filter: blur(var(--panel-blur)) saturate(140%);
 }
 
 /* The line under a heading: on its own glass plate, or first inside the text panel. */
@@ -655,13 +770,17 @@ h2 {
 
 .text-card > .lead {
   margin: 0 0 0.9rem;
+  text-wrap: balance;
 }
 
 .hero .lead {
   padding: 0.9rem 1.4rem;
+  /* Even lines, and a plate no wider than they need. */
+  max-width: 31rem;
+  text-wrap: balance;
   background: rgb(14 18 28 / var(--hero-glass-alpha));
-  backdrop-filter: blur(var(--hero-glass-blur)) saturate(120%);
-  -webkit-backdrop-filter: blur(var(--hero-glass-blur)) saturate(120%);
+  -webkit-backdrop-filter: blur(var(--panel-blur)) saturate(140%);
+  backdrop-filter: blur(var(--panel-blur)) saturate(140%);
 }
 
 .text-card > .body:first-child {
@@ -677,7 +796,7 @@ h2 {
 }
 
 .project-id {
-  font: 500 0.7rem/1 var(--mono);
+  font: 500 0.78rem/1 var(--mono);
   letter-spacing: 0.15em;
   color: var(--c, var(--accent));
 }
@@ -689,12 +808,12 @@ h2 {
 
 .project-summary {
   color: var(--ink-dim);
-  font-size: 0.97rem;
+  font-size: 1rem;
   line-height: 1.5;
 }
 
 .project-tags {
-  font: 500 0.72rem/1 var(--mono);
+  font: 500 0.8125rem/1 var(--mono);
   color: var(--ink-dim);
 }
 
@@ -716,6 +835,25 @@ h2 {
 html:has(#scene.ready) .section:not(.in) > * {
   opacity: 0;
   transform: translateY(28px);
+}
+
+/* Glass inside a fading parent cannot see the scene, so its blur would snap in at the very end.
+   There the glass pieces fade themselves and the parent only moves. */
+.section:not(.hero) > :is(.eyebrow, .projects) {
+  transition: transform 0.8s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+html:has(#scene.ready) .section:not(.in) > :is(.eyebrow, .projects) {
+  opacity: 1;
+}
+
+html:has(#scene.ready) .section:not(.in) > .eyebrow > span,
+html:has(#scene.ready) .section:not(.in) > .projects a {
+  opacity: 0;
+}
+
+.section:not(.hero) > .eyebrow > span {
+  transition: opacity 0.8s ease;
 }
 
 .section.in > :nth-child(2) {
@@ -765,22 +903,34 @@ html:has(#scene.ready) .section:not(.in) > * {
 .groups {
   display: grid;
   gap: 1.5rem;
-  margin-top: 1.875rem;
+  margin: 1.5rem 0 0.35rem;
   width: 100%;
+}
+
+/* First in the panel: the same distance to the top edge as to the bottom one. */
+.text-card > .groups:first-child {
+  margin-top: 0.35rem;
 }
 
 .group h3,
 .more h3 {
   margin: 0 0 0.75rem;
-  font: 500 0.72rem/1 var(--mono);
+  font: 500 0.78rem/1 var(--mono);
   letter-spacing: 0.18em;
   text-transform: uppercase;
   color: var(--c, var(--accent));
 }
 
-/* Lighter than the section colour: these labels stand on a block of the same colour. */
-.group h3 {
-  color: color-mix(in srgb, var(--c, var(--accent)) 45%, #fff);
+/* Side room for the tags: they swell under the pointer and must stay clear of the edge. */
+.section > .text-card:has(> .groups) {
+  max-width: 46rem;
+  padding-inline: 2.25rem;
+}
+
+/* Tags in a group already sit on the frosted panel, so they need no blur of their own. */
+.group .chips li {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
 
 .group .chips {
@@ -791,6 +941,20 @@ html:has(#scene.ready) .section:not(.in) > * {
   display: flex;
   align-items: center;
   gap: 0.6rem;
+}
+
+/* Project cards open the repository: the same corner arrow as on the links in Contact. */
+.projects a {
+  position: relative;
+}
+
+.projects a::after {
+  content: '↗';
+  position: absolute;
+  top: 1.1rem;
+  right: 1.1rem;
+  font: 400 1.05rem/1 var(--sans);
+  color: var(--ink-dim);
 }
 
 .project-status {
@@ -825,8 +989,8 @@ html:has(#scene.ready) .section:not(.in) > * {
   padding: 0.7rem 0.9rem;
   border: 1px solid var(--line);
   background: rgb(5 8 7 / 0.6);
-  backdrop-filter: blur(6px);
   -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
   position: relative;
   transition:
     border-color 0.2s,
@@ -836,7 +1000,8 @@ html:has(#scene.ready) .section:not(.in) > * {
 
 /* Same hover as the project cards: the whole card is the link and its frame lights up. */
 @media (hover: hover) {
-  .more li:hover {
+  .more li:hover,
+  .text-card > .more li:hover {
     border-color: var(--c, var(--accent));
     background: rgb(7 20 15 / 0.8);
     transform: translateY(-3px);
@@ -856,8 +1021,49 @@ html:has(#scene.ready) .section:not(.in) > * {
 }
 
 .more span {
-  font: 400 0.75rem/1.3 var(--mono);
+  font: 500 0.8125rem/1.3 var(--mono);
   color: var(--ink-dim);
+}
+
+/* On the frosted panel the project links are dark cards, the same as in the project sections. */
+.text-card > .more li {
+  border-color: var(--line-strong);
+  background: rgb(5 8 7 / 0.7);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+/* In one column the cards keep the width they have on a phone instead of stretching with the panel. */
+@media (width < 512px) {
+  .text-card > .more ul {
+    max-width: 20rem;
+    margin-inline: auto;
+  }
+}
+
+@media (width >= 640px) {
+  .text-card > .more ul {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.text-card > .more li::after {
+  content: '↗';
+  position: absolute;
+  top: 0.7rem;
+  right: 0.9rem;
+  color: var(--ink-dim);
+  pointer-events: none;
+}
+
+.text-card > .more {
+  margin: 1.5rem 0 0.35rem;
+}
+
+/* The main button of a section takes the section's colour; the first screen keeps the blue one. */
+.section:not(.hero) .btn-primary {
+  --btn: var(--c, var(--accent));
+  color: color-mix(in srgb, var(--btn) 14%, #000);
 }
 
 .kv {
@@ -877,7 +1083,7 @@ html:has(#scene.ready) .section:not(.in) > * {
   min-height: var(--foot-h);
   padding: 1rem calc(var(--edge) + 1.5rem);
   box-sizing: border-box;
-  font: 500 0.72rem/1.4 var(--mono);
+  font: 500 0.78rem/1.4 var(--mono);
   color: var(--ink-dim);
   letter-spacing: 0.06em;
 }
@@ -906,6 +1112,14 @@ html:has(#scene.ready) .section:not(.in) > * {
   .chips li {
     padding: 0.5rem 0.75rem;
     font-size: 0.78rem;
+  }
+
+  .text-card:has(> .more) {
+    padding-inline: 0.75rem;
+  }
+
+  .section > .text-card:has(> .groups) {
+    padding-inline: 1rem;
   }
 
   .projects:has(> li:nth-child(4):last-child) {
@@ -980,6 +1194,25 @@ main {
     0 0 14px rgb(0 0 0 / 0.85);
 }
 
+/* Above a section heading the line sits in a small glass capsule, like the menu. */
+.section:not(.hero) > .eyebrow {
+  margin-bottom: 1.15rem;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: color-mix(in srgb, var(--c) 72%, white);
+  text-shadow: none;
+}
+
+/* The right side is narrower because the last letter carries its own spacing. */
+.section:not(.hero) > .eyebrow > span {
+  padding: 0.55rem 0.87rem 0.55rem 1.05rem;
+  border: 1px solid color-mix(in srgb, var(--c) 38%, transparent);
+  border-radius: 999px;
+  background: rgb(8 11 18 / 0.62);
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
+  backdrop-filter: blur(14px) saturate(140%);
+}
+
 /* Buttons in a row share one width, so pairs like LinkedIn / GitHub look even. */
 .cta .btn {
   min-width: 9rem;
@@ -997,7 +1230,7 @@ main {
   flex-direction: column;
   align-items: center;
   gap: 0.6rem;
-  font: 500 0.7rem/1 var(--mono);
+  font: 500 0.78rem/1 var(--mono);
   letter-spacing: 0.18em;
   text-transform: uppercase;
   color: var(--ink-dim);
@@ -1057,8 +1290,8 @@ html.scrolled .scroll-cue {
   border: 1px solid var(--line);
   border-radius: 999px;
   background: rgb(6 9 16 / 0.72);
-  backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
   color: var(--ink);
 }
 
@@ -1093,12 +1326,6 @@ html.scrolled .scroll-cue {
   }
 }
 
-/* Sections with a project grid carry more content: a one-line, smaller heading keeps them on one screen. */
-.section:has(> .projects) > h2 {
-  max-width: 64rem;
-  font-size: clamp(2.4rem, 5.5vw, 4.5rem);
-}
-
 .section:has(> .projects) > .lead {
   margin-top: 1rem;
 }
@@ -1109,7 +1336,8 @@ html.scrolled .scroll-cue {
   margin-top: 1rem;
 }
 
-.section:not(.hero) > h2 + .text-card {
+.section:not(.hero) > h2 + .text-card,
+.section:not(.hero) > h2 + .projects {
   margin-top: 1.5rem;
 }
 
@@ -1120,8 +1348,7 @@ html.scrolled .scroll-cue {
 }
 
 @media (max-height: 820px) {
-  h2,
-  .section:has(> .projects) > h2 {
+  h2 {
     font-size: clamp(2.2rem, 5vw, 3.6rem);
   }
 
@@ -1144,6 +1371,11 @@ html.scrolled .scroll-cue {
   .projects a {
     padding: 1rem;
     gap: 0.45rem;
+  }
+
+  .projects a::after {
+    top: 0.85rem;
+    right: 0.9rem;
   }
 
   .text-card {
@@ -1176,15 +1408,20 @@ html.scrolled .scroll-cue {
 }
 
 /* ---------- Corner radii ----------
-   Three steps used everywhere: controls are pills, cards are 16px, small cards 12px. */
+   Shared steps used everywhere: buttons are pills, cards are 16px, small cards 12px.
+   Tags are the smallest boxes, so their corners are a step tighter still. */
 :root {
   --r-card: 16px;
   --r-card-sm: 12px;
+  --r-tag: 8px;
 }
 
-.btn,
-.chips li {
+.btn {
   border-radius: 999px;
+}
+
+.chips li {
+  border-radius: var(--r-tag);
 }
 
 .projects a {
@@ -1267,8 +1504,7 @@ html {
     height: 2.75rem;
   }
 
-  .hud-menu,
-  .hud .hud-cta {
+  .hud-menu {
     width: 2.75rem;
   }
 
@@ -1281,7 +1517,16 @@ html {
 
 /* The menu capsule in the bar (wide screens only; on narrow ones it is a dropdown). */
 @media (pointer: coarse) and (width >= 1080px) {
+  .hud {
+    --cta-round: 2.75rem;
+  }
   .hud-nav {
     height: 2.75rem;
+  }
+}
+
+@media (pointer: coarse) and (width < 1080px) {
+  .hud .hud-cta {
+    width: 2.75rem;
   }
 }

@@ -7,6 +7,7 @@ import {
   Group,
   HalfFloatType,
   Mesh,
+  MeshStandardMaterial,
   PCFShadowMap,
   PMREMGenerator,
   PerspectiveCamera,
@@ -16,11 +17,11 @@ import {
   WebGLRenderTarget,
   WebGLRenderer,
 } from 'three';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { createDie, labelSprites, wx, wz, LIFT } from './die';
+import { createDie, callouts, wx, wz, LIFT } from './die';
 import { createPackage } from './package';
 import { createBoard } from './board';
 import { createAtmosphere } from './atmosphere';
+import { createStudio } from './studio';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
@@ -35,6 +36,8 @@ export interface CameraPose {
 export interface Chip {
   render(): void;
   resize(): void;
+  /** Draws fewer pixels from now on, for graphics cards that cannot keep up. */
+  lighten(): void;
   /** Called every frame with the elapsed time in seconds. */
   tick(t: number): void;
   setActive(id: string | null): void;
@@ -44,12 +47,18 @@ export interface Chip {
   camera: PerspectiveCamera;
 }
 
+/** The most pixels to draw per frame. Large sharp screens would ask for twice as many, and the
+ *  graphics card could not keep every frame on time. The page text is not affected. */
+const MAX_PIXELS = 2.9e6;
+
+/** Height of a block name with its margins, in pixels: on wide screens and on phones. */
+const NAME_HEIGHT = [27, 22] as const;
+
 export function createChip(canvas: HTMLCanvasElement): Chip {
   const shadows = window.innerWidth >= 760;
   const renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.toneMapping = ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 0.95;
+  renderer.toneMappingExposure = 1.12;
 
   const scene = new Scene();
   // Deep blue fog, so the far edge of the board melts into the haze behind it.
@@ -57,7 +66,7 @@ export function createChip(canvas: HTMLCanvasElement): Chip {
   scene.background = new Color(0x0a0e1e);
   // Soft studio reflections for the metal lid and the glossy silicon, generated in code.
   const pmrem = new PMREMGenerator(renderer);
-  scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+  scene.environment = pmrem.fromScene(createStudio(), 0.015).texture;
   pmrem.dispose();
 
   const camera = new PerspectiveCamera(42, 1, 0.05, 200);
@@ -80,6 +89,11 @@ export function createChip(canvas: HTMLCanvasElement): Chip {
   const root = new Group();
   for (const child of [...scene.children]) root.add(child);
   scene.add(root);
+
+  // A material only listens to its own reflection strength when it holds the map itself.
+  root.traverse((o) => {
+    if (o instanceof Mesh && o.material instanceof MeshStandardMaterial) o.material.envMap = scene.environment;
+  });
 
   // Dark scene: a neutral key light for the metal, plus cold cyan and magenta rim lights.
   scene.add(new AmbientLight(0xffffff, 0.08));
@@ -130,49 +144,106 @@ export function createChip(canvas: HTMLCanvasElement): Chip {
   }
 
   let lid = 0;
+  let time = 0;
+  let sway = 0;
+  let shadowsMove = true;
 
   let width = 0;
   let height = 0;
-  let labelBase = 0.85;
-  let textHalf = 0.5;
+  /** Pixels this graphics card has shown it can handle; 0 until it falls behind. */
+  let budget = 0;
+  // Page elements the block names must not run into.
+  const content = document.querySelectorAll('.hud > *, .section > *');
+  const names = callouts.map((c) => ({ ...c, shown: false, strength: 0 }));
+  for (const n of names) n.text.frustumCulled = n.line.frustumCulled = n.dot.frustumCulled = false;
+  let nameHeight: number = NAME_HEIGHT[0];
+  let frame = 0;
+  let last = 0;
   const labelPos = new Vector3();
+
+  /** Shows only the names that stand free: off the page text, off each other and fully on screen. */
+  function placeNames() {
+    const taken: { left: number; right: number; top: number; bottom: number }[] = [];
+    if (lid > 0.6)
+      for (const el of content) {
+        const r = el.getBoundingClientRect();
+        if (r.width && r.bottom > 0 && r.top < height) taken.push(r);
+      }
+    for (const n of names) {
+      const v = n.text.getWorldPosition(labelPos).project(camera);
+      const [x, y] = [((v.x + 1) / 2) * width, ((1 - v.y) / 2) * height];
+      const half = (nameHeight * n.ratio) / 2;
+      const box = { left: x - half, right: x + half, top: y - nameHeight * 1.1, bottom: y + 14 };
+      const gap = 8;
+      n.shown =
+        lid > 0.6 && v.z < 1 && box.left > gap && box.right < width - gap && box.top > gap && box.bottom < height - gap &&
+        !taken.some((r) => box.left < r.right + gap && box.right > r.left - gap && box.top < r.bottom + gap && box.bottom > r.top - gap);
+      if (n.shown) taken.push(box);
+    }
+  }
+
+  function resize() {
+    const w = canvas.clientWidth;
+    const h = canvas.clientHeight;
+    // New buffers are expensive: skip resize events that leave the canvas as it was.
+    if (w === width && h === height) return;
+    width = w;
+    height = h;
+    const sharpest = Math.min(window.devicePixelRatio, 2);
+    const pixels = budget || Math.max(MAX_PIXELS, w * h);
+    renderer.setPixelRatio(Math.min(sharpest, Math.sqrt(pixels / (w * h))));
+    renderer.setSize(w, h, false);
+    composer.setPixelRatio(renderer.getPixelRatio());
+    composer.setSize(w, h);
+    bloom.resolution.set(w / 2, h / 2);
+    camera.aspect = w / h;
+    // Wider field of view on narrow screens, so the blocks still fit.
+    camera.fov = w < 760 ? 58 : 42;
+    camera.updateProjectionMatrix();
+    // The names keep one size on the screen, whatever the distance.
+    nameHeight = NAME_HEIGHT[w < 760 ? 1 : 0];
+    const unit = 2 / (h * camera.projectionMatrix.elements[5]!);
+    for (const { text, dot, ratio } of names) {
+      text.scale.set(nameHeight * ratio * unit, nameHeight * unit, 1);
+      dot.scale.setScalar(6 * unit);
+    }
+  }
 
   return {
     camera,
     render: () => composer.render(),
-    resize() {
-      const w = canvas.clientWidth;
-      const h = canvas.clientHeight;
-      // New buffers are expensive: skip resize events that leave the canvas as it was.
-      if (w === width && h === height) return;
-      width = w;
-      height = h;
-      renderer.setSize(w, h, false);
-      composer.setPixelRatio(renderer.getPixelRatio());
-      composer.setSize(w, h);
-      bloom.resolution.set(w / 2, h / 2);
-      camera.aspect = w / h;
-      // Wider field of view on narrow screens, so the blocks still fit.
-      camera.fov = w < 760 ? 58 : 42;
-      camera.updateProjectionMatrix();
-      // Label strength on narrow screens comes from --label-alpha-narrow in global.css.
-      const narrow = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--label-alpha-narrow'));
-      labelBase = w < 760 && !Number.isNaN(narrow) ? narrow : 0.85;
-      // Half-width of the centred text column in screen units (44rem column plus a margin).
-      textHalf = Math.min(1, (352 + 48) / (w / 2));
+    resize,
+    lighten() {
+      budget = canvas.width * canvas.height * 0.8;
+      width = 0;
+      resize();
     },
     tick(t) {
       // Slow turn of the closed chip on the first screen, settling as the lid opens.
       root.rotation.y = Math.sin(t * 0.25) * 0.28 * (1 - Math.min(lid * 1.5, 1));
       // The key light sways on the right side only, so the lid's glint never sits under the text.
-      key.position.set(8 + Math.sin(t * 0.4) * 3, 12, 8);
-      // Labels that land behind the section text fade back, the rest stay at full strength.
-      for (const sprite of labelSprites) {
-        const v = sprite.getWorldPosition(labelPos).project(camera);
-        const behindText = Math.abs(v.x) < textHalf && Math.abs(v.y) < 0.8 && v.z < 1;
-        const mat = sprite.material;
-        const goal = behindText ? labelBase * 0.15 : labelBase;
-        mat.opacity += (goal - mat.opacity) * 0.12;
+      // It comes to rest while the lid lifts off. With nothing left to move the shadows, they are
+      // drawn one last time and then kept, which halves the triangles during the long flights.
+      sway += (t - time) * 0.4 * (1 - lid);
+      time = t;
+      key.position.set(8 + Math.sin(sway) * 3, 12, 8);
+      const moving = lid < 1;
+      if (shadowsMove && !moving) renderer.shadowMap.needsUpdate = true;
+      renderer.shadowMap.autoUpdate = shadowsMove = moving;
+      // The very first picture includes every name, still fully transparent. Otherwise the graphics
+      // card would prepare them when they first show up, in the middle of the lid's opening.
+      const first = frame === 0;
+      if (frame++ % 6 === 0) placeNames();
+      const now = performance.now();
+      const fade = 1 - Math.exp((last - now) / 180);
+      last = now;
+      for (const n of names) {
+        n.strength += ((n.shown ? 1 : 0) - n.strength) * fade;
+        n.text.visible = n.line.visible = n.dot.visible = first || n.strength > 0.01;
+        // Kept quiet: the names are part of the background.
+        n.text.material.opacity = n.strength * 0.85;
+        n.dot.material.opacity = n.strength * 0.65;
+        n.line.material.opacity = n.strength * 0.5;
       }
       board.tick(t);
       atmosphere.tick(t);

@@ -310,7 +310,7 @@ export function createPackage(): Package {
   // Printed circuit on top of the substrate.
   const face = new Mesh(
     new PlaneGeometry(sx1 - sx0 - 0.16, sz1 - sz0 - 0.16),
-    new MeshStandardMaterial({ map: substrateTexture(), roughness: 0.42, metalness: 0.15 }),
+    new MeshStandardMaterial({ map: substrateTexture(), roughness: 0.42, metalness: 0.15, envMapIntensity: 0.6 }),
   );
   face.rotation.x = -Math.PI / 2;
   // Drawn after the parts standing on it, so the pixels they cover are skipped.
@@ -349,11 +349,11 @@ export function createPackage(): Package {
   const small: [number, number, number][] = [];
   for (let x = -4.7; x <= 6.1; x += 0.36) if (Math.round(x * 100) % 7) small.push([x, -6.22, 1], [x, 6.22, 1]);
   for (let z = -4.7; z <= 4.7; z += 0.36) small.push([-6.22, z, 0]);
-  row(chipCapacitor(0.24, 0.11, 0.13, 0), small);
+  row(chipCapacitor(0.24, 0.11, 0.13, 0.011), small);
 
   // ---------- lid (integrated heat spreader) ----------
   // Both sides are the same nickel-plated metal; the marking is only printed on the outside.
-  const metal = { color: 0xffffff, metalness: 1, roughness: 0.36, envMapIntensity: 0.8, transparent: true };
+  const metal = { color: 0xffffff, metalness: 1, roughness: 0.34, envMapIntensity: 0.9, transparent: true };
   const lidMat = new MeshStandardMaterial({ ...metal, map: lidTexture(true), side: FrontSide });
   const backMat = new MeshStandardMaterial({ ...metal, map: lidTexture(false), side: BackSide });
   const geo = lidGeometry();

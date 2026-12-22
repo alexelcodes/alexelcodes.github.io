@@ -1,18 +1,19 @@
 import {
   AdditiveBlending,
+  BackSide,
   BufferAttribute,
   BufferGeometry,
   CanvasTexture,
   Group,
   Mesh,
-  MeshBasicMaterial,
-  PlaneGeometry,
   Points,
   PointsMaterial,
+  ShaderMaterial,
+  SphereGeometry,
   SRGBColorSpace,
 } from 'three';
 
-// Background around the board: a cold glow far behind it and dust floating in the light.
+// Background around the board: a soft light behind it and dust floating in the light.
 
 function glowTexture(stops: [number, string][]) {
   const c = document.createElement('canvas');
@@ -27,48 +28,63 @@ function glowTexture(stops: [number, string][]) {
   return t;
 }
 
-function glow(w: number, h: number, stops: [number, string][], x: number, y: number, z: number) {
-  const m = new Mesh(
-    new PlaneGeometry(w, h),
-    new MeshBasicMaterial({
-      map: glowTexture(stops),
-      transparent: true,
-      depthWrite: false,
-      fog: false,
-      blending: AdditiveBlending,
-      toneMapped: false,
-    }),
-  );
-  m.position.set(x, y, z);
-  // Drawn first and without depth test, so it acts as a painted backdrop behind everything.
-  m.renderOrder = -10;
-  (m.material as MeshBasicMaterial).depthTest = false;
+/**
+ * The backdrop: one wide studio light behind the board. It is brightest right at the far edge and
+ * fades upwards, so the board stands out against it from every camera position. The height is
+ * measured where the view leaves an imaginary round wall just outside the board.
+ */
+function backdrop() {
+  const material = new ShaderMaterial({
+    side: BackSide,
+    depthWrite: false,
+    vertexShader: /* glsl */ `
+      varying vec3 vWorld;
+      void main() {
+        vec4 world = modelMatrix * vec4(position, 1.0);
+        vWorld = world.xyz;
+        // Pinned to the far end of the view, so it only fills what nothing else covers.
+        gl_Position = (projectionMatrix * viewMatrix * world).xyww;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      varying vec3 vWorld;
+      const float WALL = 46.0;
+      const vec2 CENTRE = vec2(5.0, -2.0);
+
+      void main() {
+        vec3 dir = normalize(vWorld - cameraPosition);
+        vec2 from = cameraPosition.xz - CENTRE;
+        float a = max(dot(dir.xz, dir.xz), 1e-4);
+        float b = dot(from, dir.xz);
+        float t = (-b + sqrt(max(b * b - a * (dot(from, from) - WALL * WALL), 0.0))) / a;
+        float up = max(cameraPosition.y + dir.y * t + 1.3, 0.0);
+        vec2 side = (from + dir.xz * t) / WALL;
+
+        // Strongest behind the board, weaker around the sides.
+        float back = 0.2 + 0.8 * smoothstep(0.1, 1.0, -side.y);
+        vec3 near = mix(vec3(0.010, 0.032, 0.088), vec3(0.028, 0.022, 0.088), smoothstep(-0.8, 0.8, side.x));
+        vec3 far = vec3(0.005, 0.011, 0.038);
+        vec3 color = vec3(0.0022, 0.0032, 0.0075);
+        color += back * (near * exp(-up / 6.5) + far * exp(-up / 20.0));
+
+        // Fine grain hides the steps a dark gradient would show on the screen.
+        float grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5;
+        color += grain * (0.0005 + color * 0.03);
+        gl_FragColor = vec4(max(color, 0.0), 1.0);
+      }
+    `,
+  });
+  const m = new Mesh(new SphereGeometry(95, 24, 16), material);
+  // Drawn after the solid parts: the pixels they cover are skipped.
+  m.renderOrder = 5;
+  m.frustumCulled = false;
   return m;
 }
 
 export function createAtmosphere() {
   const group = new Group();
 
-  // Wide blue-violet haze behind the board, with a smaller magenta spill to the right.
-  group.add(
-    glow(150, 60, [
-      [0, 'rgba(60, 80, 190, 0.34)'],
-      [0.5, 'rgba(50, 40, 130, 0.1)'],
-      [1, 'rgba(0, 0, 0, 0)'],
-    ], 4, 2, -62),
-  );
-  group.add(
-    glow(70, 34, [
-      [0, 'rgba(200, 50, 170, 0.13)'],
-      [1, 'rgba(0, 0, 0, 0)'],
-    ], 40, 2, -50),
-  );
-  group.add(
-    glow(60, 30, [
-      [0, 'rgba(40, 190, 230, 0.1)'],
-      [1, 'rgba(0, 0, 0, 0)'],
-    ], -40, 2, -46),
-  );
+  group.add(backdrop());
 
   // Dust: slow drifting specks above the board.
   const COUNT = 700;

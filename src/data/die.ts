@@ -25,15 +25,15 @@ export type CameraOffset = [number, number, number];
 /** A functional block drawn on the die. */
 export interface DieBlock {
   id: string;
-  /** Instance name, as a layout tool would show it. */
-  inst: string;
-  /** Human-readable block name. */
+  /** Block name, printed on the die. */
   name: string;
   rect: Rect;
   /** Visual texture drawn inside the block. */
   kind: 'cpu' | 'sram' | 'fpga' | 'gpu' | 'io' | 'rom' | 'afe';
   /** Layer colour used for the block, as in a layout editor. */
   color: string;
+  /** Calmer shade for the page itself, when the layer colour is too strong for text and buttons. */
+  accent?: string;
   /** Block height above the die surface, in die units. */
   height: number;
 }
@@ -42,11 +42,13 @@ export interface DieBlock {
 export interface Block extends DieBlock {
   /** Where the camera sits when this section is on screen. */
   view: CameraOffset;
+  /** Small line above the heading. The block name when left out. */
+  eyebrow?: string;
   /** Section heading shown when the camera enters the block. */
   title: string;
   /** Short label for the navigation. */
   nav: string;
-  lead: string;
+  lead?: string;
   body?: string[];
   /** Short key/value facts shown under the text. */
   specs?: { k: string; v: string }[];
@@ -71,6 +73,7 @@ export const LAYER = {
   m3: '#f2cf4a',
   m4: '#3fd7e6',
   m5: '#ff8a4c',
+  m6: '#ff4b48',
   copper: '#e0915f',
 } as const;
 
@@ -81,7 +84,6 @@ const LINKEDIN = 'https://www.linkedin.com/in/alexelkinx/';
 export const blocks: Block[] = [
   {
     id: 'about',
-    inst: 'u_boot_rom',
     name: 'Boot ROM',
     rect: { x: 720, y: 690, w: 200, h: 80 },
     kind: 'rom',
@@ -89,18 +91,17 @@ export const blocks: Block[] = [
     height: 16,
     view: [-2.8, 3.4, 3.8],
     nav: 'About',
-    title: 'About',
-    lead: 'Lid off.',
+    eyebrow: 'About',
+    title: 'Lid off.',
     body: [
-      'When I was ten, I took my first computer apart just to see what was inside. Putting it back together was the hard part: I had laid out every piece in the order I removed it and retraced each step. It worked, and the habit of taking systems apart to understand them has stayed with me ever since.',
-      'That habit led me from writing code to designing the hardware it runs on. I love the moment code stops being just text and makes something real move, and even more when something I built works exactly the way I meant it to.',
-      "I like getting to the root of a problem instead of settling for a quick fix. Outside work, I love riding my bike, I'm into history, and I like travelling to places with a story behind them.",
-      "I like knowing how things work all the way down, from a line of code to the signal on the wire. That's what I want to keep doing.",
+      'When I was ten, I took my first computer apart just to see what was inside. Putting it back together was the hard part. I had laid every piece out in the order I removed it, so I could go back step by step. It worked, and I have been taking things apart to understand them ever since.',
+      'Later I got into software and wanted to know what it runs on. Someone designed that chip and decided what each part does. So I started learning hardware too. Now I like working with both.',
+      'When something breaks, I look for the real cause. A quick fix is faster, but the problem usually comes back. I like to understand things properly, even if it takes more time.',
+      'In my free time I love riding my bike. When the weather is bad, I get into history instead: books, films, series. Wikipedia too, I can get stuck there for hours. I also love to travel, especially to places I have read about. It makes the history feel real.',
     ],
   },
   {
     id: 'embedded',
-    inst: 'u_cpu_cluster',
     name: 'CPU Cluster',
     rect: { x: 80, y: 80, w: 380, h: 300 },
     kind: 'cpu',
@@ -108,21 +109,21 @@ export const blocks: Block[] = [
     height: 22,
     view: [-2.6, 3.4, 4.2],
     nav: 'Embedded',
-    title: 'Embedded software',
-    lead: 'Where it started: code that wakes up real hardware.',
+    eyebrow: 'Embedded',
+    title: 'Waking up hardware.',
     projects: [
       {
         title: 'Embedded Linux',
         summary:
           'C applications for Raspberry Pi using GPIO, PWM and SPI, with event-driven GPIO handling. Cross-compiled on a host machine and debugged on the target with gdbserver.',
-        tags: ['C', 'Embedded Linux', 'gdbserver'],
+        tags: ['C', 'libgpiod', 'CMake'],
         url: repo('embedded-linux'),
       },
       {
         title: 'IoT Security',
         summary:
           'Security analysis of small IoT systems, including a stack buffer overflow on a RISC-V microcontroller traced step by step with GDB and objdump.',
-        tags: ['RISC-V', 'GDB', 'Security'],
+        tags: ['Kali Linux', 'MQTT', 'TLS'],
         url: repo('iot-security'),
       },
       {
@@ -135,14 +136,13 @@ export const blocks: Block[] = [
       {
         title: 'System Software',
         summary: 'Low-level C tools for working with memory, files and data on Linux.',
-        tags: ['C', 'Linux'],
+        tags: ['C', 'CMake', 'State machines'],
         url: repo('system-software'),
       },
     ],
   },
   {
     id: 'fpga',
-    inst: 'u_fpga_fabric',
     name: 'FPGA Fabric',
     rect: { x: 80, y: 410, w: 610, h: 360 },
     kind: 'fpga',
@@ -150,20 +150,20 @@ export const blocks: Block[] = [
     height: 10,
     view: [0.4, 5.2, 4.6],
     nav: 'FPGA',
-    title: 'Digital design',
-    lead: 'Where code turns into circuits.',
+    eyebrow: 'FPGA',
+    title: 'Turning code into circuits.',
     projects: [
       {
         title: 'RISC-V on FPGA',
         summary: 'A custom RV32I soft-core processor in VHDL, built module by module with self-checking testbenches and targeting a PYNQ-Z2 board.',
-        tags: ['VHDL', 'RISC-V', 'GHDL'],
+        tags: ['VHDL', 'GHDL', 'Surfer'],
         url: repo('riscv-fpga'),
       },
       {
         title: 'Zynq SoC: Arm + FPGA',
         summary:
           'Hardware/software co-design on a Zynq SoC: custom VHDL PWM logic on the FPGA, controlled over AXI by bare-metal C on the Arm core and from Linux via memory-mapped I/O.',
-        tags: ['Zynq', 'AXI', 'Bare-metal C'],
+        tags: ['Vivado', 'Vitis', 'AXI'],
         url: repo('fpga-soc-system'),
       },
       {
@@ -176,50 +176,49 @@ export const blocks: Block[] = [
   },
   {
     id: 'sensors',
-    inst: 'u_adc',
-    name: 'ADC',
+    name: 'AFE',
     rect: { x: 720, y: 410, w: 200, h: 180 },
     kind: 'afe',
     color: LAYER.m5,
     height: 14,
     view: [3, 3.2, 3.6],
     nav: 'Sensors',
-    title: 'Sensors & hardware',
-    lead: 'From raw signals to real answers.',
+    eyebrow: 'Sensors',
+    title: 'Making sense of signals.',
     projects: [
       {
-        title: 'Drone sensor validation',
+        title: 'Drone Sensor Validation',
         summary:
           'Bench tests of the navigation sensors on a Pixhawk 6C running PX4: gyroscope, accelerometer, compass, barometer and GPS, checked against datasheet and PX4 limits.',
-        tags: ['PX4', 'Pixhawk', 'Test design'],
+        tags: ['PX4', 'Pixhawk', 'MAVLink'],
         url: repo('drone-sensor-validation'),
       },
       {
-        title: 'BME688 sensor evaluation',
+        title: 'BME688 Sensor Evaluation',
         summary: 'Evaluation of a Bosch BME688 air quality sensor on an ESP32, with a 3D-printed measurement chamber, data acquisition and analysis in Python.',
-        tags: ['ESP32-C6', 'I²C', 'Python'],
+        tags: ['ESP32', 'I²C', 'Python'],
         url: repo('sensors-and-signal-conditioning'),
       },
       {
         title: 'Embedded Electronics',
         summary: 'Analog circuits for embedded systems, designed by calculation, built on the bench and verified with measurements.',
-        tags: ['Analog', 'Measurements'],
+        tags: ['LTspice', 'Oscilloscope', 'Multimeter'],
         url: repo('embedded-electronics'),
       },
     ],
   },
   {
     id: 'skills',
-    inst: 'u_l2_sram',
     name: 'L2 Cache',
     rect: { x: 490, y: 80, w: 200, h: 300 },
     kind: 'sram',
-    color: LAYER.m2,
+    color: LAYER.m6,
+    accent: '#f2807c',
     height: 14,
     view: [2.8, 2.6, 3.6],
     nav: 'Skills',
-    title: 'Skills',
-    lead: 'Languages and tools I work with.',
+    eyebrow: 'Skills',
+    title: 'Toolbox.',
     groups: [
       { name: 'Languages', items: ['C', 'VHDL', 'Python', 'Bash', 'SQL'] },
       { name: 'Embedded', items: ['Embedded Linux', 'FreeRTOS', 'ESP-IDF', 'GDB', 'MQTT', 'BLE'] },
@@ -229,16 +228,17 @@ export const blocks: Block[] = [
   },
   {
     id: 'contact',
-    inst: 'u_io_phy',
     name: 'I/O PHY',
     rect: { x: 80, y: 800, w: 840, h: 120 },
     kind: 'io',
-    color: LAYER.m5,
+    color: LAYER.m2,
+    accent: '#b98cf2',
     height: 12,
     view: [-2.4, 2.4, 4.4],
     nav: 'Contact',
-    title: 'Contact',
-    lead: "If something here caught your eye, let's talk. I'm on LinkedIn, and all the code is on GitHub.",
+    eyebrow: 'Contact',
+    title: "Let's talk.",
+    lead: "If something here caught your eye, I'm on LinkedIn, and all the code is on GitHub.",
     more: [
       { title: 'KeySwitch', url: repo('keyswitch'), note: 'Swift, AppKit' },
       { title: 'Brand Shop', url: repo('brand-shop'), note: 'PHP, JavaScript, SCSS' },
@@ -256,8 +256,7 @@ export const blocks: Block[] = [
 export const dieOnly: DieBlock[] = [
   {
     id: 'accel',
-    inst: 'u_accel_array',
-    name: 'Accelerator',
+    name: 'NPU',
     rect: { x: 720, y: 80, w: 200, h: 300 },
     kind: 'gpu',
     color: LAYER.m3,
@@ -266,7 +265,7 @@ export const dieOnly: DieBlock[] = [
 ];
 
 /** Decorative blocks that are drawn but not visited by the camera. */
-export const decor: { inst: string; name: string; rect: Rect }[] = [
-  { inst: 'u_pll0', name: 'PLL', rect: { x: 720, y: 610, w: 95, h: 60 } },
-  { inst: 'u_pmu', name: 'PMU', rect: { x: 825, y: 610, w: 95, h: 60 } },
+export const decor: { name: string; rect: Rect }[] = [
+  { name: 'PLL', rect: { x: 720, y: 610, w: 95, h: 60 } },
+  { name: 'PMU', rect: { x: 825, y: 610, w: 95, h: 60 } },
 ];

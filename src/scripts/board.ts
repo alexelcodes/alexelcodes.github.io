@@ -1,12 +1,8 @@
 import {
-  AdditiveBlending,
-  BufferAttribute,
-  BufferGeometry,
   BoxGeometry,
   CanvasTexture,
   Color,
   CylinderGeometry,
-  DoubleSide,
   Group,
   InstancedMesh,
   Matrix4,
@@ -15,10 +11,7 @@ import {
   MeshPhysicalMaterial,
   MeshStandardMaterial,
   PlaneGeometry,
-  Points,
-  PointsMaterial,
   SRGBColorSpace,
-  Vector3,
 } from 'three';
 import {
   S,
@@ -46,6 +39,7 @@ import {
 } from './components';
 import { Model, Prints, modelMaterial, placed } from './model';
 import { SUBSTRATE, SUB_THICK, SUB_TOP } from './package';
+import { createSignals } from './signals';
 
 // Motherboard around the CPU socket, in the same units as the rest of the scene.
 // All parts are generated in code: placement first, then one canvas texture for the
@@ -658,64 +652,6 @@ function fadeTexture() {
   return new CanvasTexture(c);
 }
 
-function dotTexture() {
-  const c = document.createElement('canvas');
-  c.width = c.height = 64;
-  const ctx = c.getContext('2d')!;
-  const g = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
-  g.addColorStop(0, 'rgba(255,255,255,1)');
-  g.addColorStop(0.25, 'rgba(255,255,255,0.6)');
-  g.addColorStop(1, 'rgba(255,255,255,0)');
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, 64, 64);
-  return new CanvasTexture(c);
-}
-
-/** Bright along the middle, fading to both sides: gives the glowing ribbons a soft edge. */
-function softEdgeTexture() {
-  const c = document.createElement('canvas');
-  c.width = 64;
-  c.height = 1;
-  const ctx = c.getContext('2d')!;
-  const g = ctx.createLinearGradient(0, 0, 64, 0);
-  for (let i = 0; i <= 8; i++) {
-    const v = Math.round(255 * Math.sin((i / 8) * Math.PI) ** 2);
-    g.addColorStop(i / 8, `rgb(${v}, ${v}, ${v})`);
-  }
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, 64, 1);
-  return new CanvasTexture(c);
-}
-
-/** Walks along a polyline by distance. */
-class PathWalker {
-  private lengths: number[] = [];
-  total = 0;
-  constructor(private pts: Path) {
-    for (let i = 0; i < pts.length - 1; i++) {
-      const [ax, az] = pts[i]!;
-      const [bx, bz] = pts[i + 1]!;
-      const l = Math.hypot(bx - ax, bz - az);
-      this.lengths.push(l);
-      this.total += l;
-    }
-  }
-  at(d: number, out: Vector3) {
-    let rest = Math.min(Math.max(d, 0), this.total);
-    for (let i = 0; i < this.lengths.length; i++) {
-      const l = this.lengths[i]!;
-      if (rest <= l || i === this.lengths.length - 1) {
-        const [ax, az] = this.pts[i]!;
-        const [bx, bz] = this.pts[i + 1]!;
-        const t = l ? Math.min(rest / l, 1) : 0;
-        return out.set(ax + (bx - ax) * t, BOARD_Y + 0.05, az + (bz - az) * t);
-      }
-      rest -= l;
-    }
-    return out;
-  }
-}
-
 // ---------- board ----------
 
 export interface Board {
@@ -744,16 +680,16 @@ export function createBoard(): Board {
       metalnessMap: surface,
       roughness: 1,
       metalness: 1,
-      envMapIntensity: fine ? 0.7 : 0.9,
+      envMapIntensity: fine ? 0.42 : 0.5,
     }),
   );
   pcb.position.set((B.x0 + B.x1) / 2, BOARD_Y - 0.8, (B.z0 + B.z1) / 2);
   pcb.receiveShadow = true;
   // Drawn after the parts, so the pixels they cover are skipped.
   pcb.renderOrder = 2;
-  // Plain board continuing far beyond the detailed area, until it disappears in the fog.
+  // Plain board continuing a little beyond the detailed area, until it melts into the light behind it.
   const outer = new Mesh(
-    new PlaneGeometry(400, 400),
+    new PlaneGeometry(190, 190),
     new MeshStandardMaterial({
       color: 0x080b10,
       roughness: 0.85,
@@ -884,7 +820,7 @@ export function createBoard(): Board {
     [[leverX, ly, F.z0 - 0.2], [leverX, ly, -5], [leverX, ly, F.z1 - 1.4], [leverX + 0.12, ly, F.z1 - 0.35], [leverX + 0.7, ly, F.z1 + 0.35], [leverX + 1.5, ly, F.z1 + 0.6], [leverX + 2.7, ly, F.z1 + 0.6]],
     0.16,
     S.steel,
-    fine ? 40 : 24,
+    fine ? 90 : 56,
     fine ? 12 : 8,
   );
   fixed.at(leverX + 2.4, ly - 0.2, F.z1 + 0.6, 0, () => fixed.box(0, 0, 0, 1, 0.42, 0.42, S.plastic, 0.1));
@@ -1037,134 +973,22 @@ export function createBoard(): Board {
   group.add(solid, prints.build(fine ? 8 : 2));
 
   // ---------- signals running along the copper ----------
-  // Each signal is a comet: a flat glowing ribbon that follows the trace around its corners,
-  // bright and wide at the head, thinning and fading along the tail, with a soft halo on top
-  // and a faint wide glow under it, as if the copper itself lights up.
-  const walkers = [...tr.paths, ...tr.minor.slice(0, 70)].map((p) => new PathWalker(p));
-  const PULSES = 150;
-  const SEG = 18;
-  const TAIL = 2.4;
   const palette = [new Color(0x4d8dff), new Color(0x35e0ff), new Color(0xff3dbb)];
   const rand = rng(77);
-  const pulses = Array.from({ length: PULSES }, (_, i) => ({
-    walker: walkers[i % walkers.length]!,
-    speed: 3 + rand() * 6,
-    offset: rand() * 100,
-    color: palette[i % 7 === 0 ? 2 : i % 3 === 0 ? 1 : 0]!,
-  }));
-
-  const soft = softEdgeTexture();
-  const ribbon = (width: number, glow: number, lift: number) => {
-    const verts = PULSES * (SEG + 1) * 2;
-    const geo = new BufferGeometry();
-    geo.setAttribute('position', new BufferAttribute(new Float32Array(verts * 3), 3));
-    geo.setAttribute('color', new BufferAttribute(new Float32Array(verts * 3), 3));
-    geo.setAttribute('uv', new BufferAttribute(new Float32Array(verts * 2).map((_, i) => (i % 4 === 2 ? 1 : 0)), 2));
-    const index: number[] = [];
-    for (let p = 0; p < PULSES; p++) {
-      for (let k = 0; k < SEG; k++) {
-        const a = (p * (SEG + 1) + k) * 2;
-        index.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
-      }
-    }
-    geo.setIndex(index);
-    const mesh = new Mesh(
-      geo,
-      new MeshBasicMaterial({
-        map: soft,
-        vertexColors: true,
-        transparent: true,
-        depthWrite: false,
-        blending: AdditiveBlending,
-        toneMapped: false,
-        side: DoubleSide,
-      }),
-    );
-    mesh.frustumCulled = false;
-    group.add(mesh);
-    return { geo, width, glow, lift };
-  };
-  const core = ribbon(0.19, 9, 0.06);
-  const spill = ribbon(1.1, 0.5, 0.055);
-
-  // Halo sprites on the heads.
-  const haloPos = new Float32Array(PULSES * 3);
-  const haloCol = new Float32Array(PULSES * 3);
-  const haloGeo = new BufferGeometry();
-  haloGeo.setAttribute('position', new BufferAttribute(haloPos, 3));
-  haloGeo.setAttribute('color', new BufferAttribute(haloCol, 3));
-  const halos = new Points(
-    haloGeo,
-    new PointsMaterial({
-      size: 0.9,
-      map: dotTexture(),
-      vertexColors: true,
-      transparent: true,
-      depthWrite: false,
-      blending: AdditiveBlending,
-      toneMapped: false,
-    }),
+  const signals = createSignals(
+    [...tr.paths, ...tr.minor.slice(0, 70)].map((path, i) => ({
+      path,
+      color: palette[i % 7 === 0 ? 2 : i % 3 === 0 ? 1 : 0]!,
+      speed: 3 + rand() * 5,
+      offset: rand() * 100,
+      gap: 16 + rand() * 14,
+    })),
+    { y: BOARD_Y + 0.01, line: 0.075, glow: 1.2, tail: 7, power: [4.5, 0.4] },
   );
-  halos.frustumCulled = false;
-  group.add(halos);
-
-  const pts = Array.from({ length: SEG + 1 }, () => new Vector3());
+  group.add(signals.mesh);
 
   return {
     group,
-    tick(t) {
-      const cp = core.geo.attributes.position!.array as Float32Array;
-      const cc = core.geo.attributes.color!.array as Float32Array;
-      const sp = spill.geo.attributes.position!.array as Float32Array;
-      const sc = spill.geo.attributes.color!.array as Float32Array;
-      pulses.forEach((p, i) => {
-        const total = p.walker.total;
-        const head = ((t * p.speed + p.offset) % (total + TAIL + 4)) - 1;
-        for (let k = 0; k <= SEG; k++) p.walker.at(head - (k / SEG) * TAIL, pts[k]!);
-        // Fade in at the start and out at the end of the trace instead of popping.
-        const alive = Math.min(Math.max(head / 0.6, 0), 1) * Math.min(Math.max((total + TAIL - head) / TAIL, 0), 1);
-        for (let k = 0; k <= SEG; k++) {
-          const a = pts[k]!;
-          const b = pts[Math.min(k + 1, SEG)]!;
-          const c = pts[Math.max(k - 1, 0)]!;
-          let dx = c.x - b.x;
-          let dz = c.z - b.z;
-          const len = Math.hypot(dx, dz) || 1;
-          dx /= len;
-          dz /= len;
-          const u = k / SEG;
-          const fall = (1 - u) * (1 - u);
-          for (const r of [core, spill]) {
-            const w = (r.width / 2) * (0.25 + 0.75 * (1 - u));
-            const j = ((i * (SEG + 1) + k) * 2) * 3;
-            const posArr = r === core ? cp : sp;
-            const colArr = r === core ? cc : sc;
-            posArr[j] = a.x - dz * w;
-            posArr[j + 1] = a.y + r.lift - 0.05;
-            posArr[j + 2] = a.z + dx * w;
-            posArr[j + 3] = a.x + dz * w;
-            posArr[j + 4] = a.y + r.lift - 0.05;
-            posArr[j + 5] = a.z - dx * w;
-            // The wide glow starts softly, so it has no visible front edge.
-            const f = fall * r.glow * alive * (r === spill ? Math.min(k / 4, 1) : 1);
-            colArr[j] = colArr[j + 3] = p.color.r * f;
-            colArr[j + 1] = colArr[j + 4] = p.color.g * f;
-            colArr[j + 2] = colArr[j + 5] = p.color.b * f;
-          }
-        }
-        const h = pts[0]!;
-        haloPos[i * 3] = h.x;
-        haloPos[i * 3 + 1] = h.y + 0.03;
-        haloPos[i * 3 + 2] = h.z;
-        const f = 3 * alive;
-        haloCol[i * 3] = p.color.r * f;
-        haloCol[i * 3 + 1] = p.color.g * f;
-        haloCol[i * 3 + 2] = p.color.b * f;
-      });
-      for (const g of [core.geo, spill.geo, haloGeo]) {
-        g.attributes.position!.needsUpdate = true;
-        g.attributes.color!.needsUpdate = true;
-      }
-    },
+    tick: signals.tick,
   };
 }

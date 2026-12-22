@@ -7,23 +7,23 @@ import { Model, type Print, type Prints, type Surface } from './model';
 const surface = (c: number, r: number, m = 0): Surface => ({ c, r, m });
 
 export const S = {
-  tin: surface(0xa2a7af, 0.4, 1),
-  solder: surface(0x8c9199, 0.42, 1),
-  gold: surface(0xe0aa52, 0.28, 1),
+  tin: surface(0x82878f, 0.34, 1),
+  solder: surface(0x747982, 0.36, 1),
+  gold: surface(0xc9914a, 0.3, 1),
   copper: surface(0xc67c4a, 0.3, 1),
   steel: surface(0x949aa3, 0.3, 1),
-  aluminium: surface(0xa9aeb7, 0.36, 1),
+  aluminium: surface(0x8d929b, 0.34, 1),
   anodised: surface(0x1a1d23, 0.4, 0.85),
   machined: surface(0x59606c, 0.26, 1),
   nickel: surface(0xb9b2a6, 0.22, 1),
-  plastic: surface(0x0e1013, 0.62),
+  plastic: surface(0x090a0d, 0.5),
   plasticGrey: surface(0x24272d, 0.55),
-  epoxy: surface(0x121316, 0.48),
+  epoxy: surface(0x0a0b0e, 0.46),
   void: surface(0x020203, 0.9),
-  ceramic: surface(0x94714c, 0.5),
+  ceramic: surface(0x5f4a3a, 0.42),
   alumina: surface(0xcfcabd, 0.6),
   glaze: surface(0x0a0a0c, 0.3),
-  ferrite: surface(0x2f3238, 0.6, 0.35),
+  ferrite: surface(0x1b1d22, 0.52, 0.35),
   powder: surface(0x363a41, 0.5, 0.55),
   amber: surface(0xc27f14, 0.42),
   amberBand: surface(0x5f3806, 0.45),
@@ -33,11 +33,6 @@ export const S = {
   underfill: surface(0x0b0908, 0.8),
 } satisfies Record<string, Surface>;
 
-/** Solder that climbs from the pad up the end of a part. dir is the side the part is on. */
-function fillet(m: Model, x: number, w: number, d: number, h: number) {
-  m.box(x, 0, 0, w, h, d, S.solder, 0, Math.min(w, d) * 0.3, 0.8);
-}
-
 /** Ceramic chip capacitor: ceramic body, tinned end caps, solder at both ends. */
 export function chipCapacitor(w: number, h: number, d: number, bevel: number) {
   const m = new Model();
@@ -45,7 +40,7 @@ export function chipCapacitor(w: number, h: number, d: number, bevel: number) {
   m.box(0, 0.015, 0, w - cap * 1.6, h - 0.015, d * 0.95, S.ceramic, bevel * 0.7);
   for (const side of [-1, 1]) {
     m.box(side * (w - cap) * 0.5, 0.01, 0, cap, h, d, S.tin, bevel);
-    fillet(m, side * (w * 0.5 + 0.015), w * 0.2, d * 1.08, h * 0.4);
+    m.solder(side * w * 0.5, side, d, h * 0.62, w * 0.17, S.solder);
   }
   return m;
 }
@@ -58,7 +53,7 @@ export function chipResistor(w: number, h: number, d: number, bevel: number) {
   m.box(0, h * 0.8, 0, w - cap * 1.7, h * 0.2, d * 0.9, S.glaze, 0, h * 0.06, 1);
   for (const side of [-1, 1]) {
     m.box(side * (w - cap) * 0.5, 0.01, 0, cap, h * 0.9, d, S.tin, bevel);
-    fillet(m, side * (w * 0.5 + 0.015), w * 0.2, d * 1.08, h * 0.45);
+    m.solder(side * w * 0.5, side, d, h * 0.6, w * 0.17, S.solder);
   }
   return m;
 }

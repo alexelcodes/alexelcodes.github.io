@@ -2,6 +2,7 @@ import { gsap } from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { Vector2, Vector3 } from 'three';
 import { blocks } from '../data/die';
+import { createPace } from './pace';
 import { createChip, type CameraPose } from './scene';
 
 gsap.registerPlugin(ScrollTrigger);
@@ -14,20 +15,20 @@ const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').match
  * offsetTop ignores the reveal transform, so hidden content is measured where it will land.
  */
 function centerOn(target: HTMLElement, smooth: boolean) {
-  // The last section shares the final screen with the footer: go all the way down.
-  if (!target.nextElementSibling) {
-    const bottom = document.documentElement.scrollHeight - window.innerHeight;
-    window.scrollTo({ top: bottom, behavior: smooth ? 'smooth' : 'auto' });
-    return;
-  }
   const kids = target.children as HTMLCollectionOf<HTMLElement>;
   const first = kids[0]!;
   const last = kids[kids.length - 1]!;
-  const bar = (document.querySelector('.hud')?.getBoundingClientRect().bottom ?? 0) + 16;
+  const bar = (document.querySelector('.hud')?.getBoundingClientRect().bottom ?? 0) + 24;
   const height = last.offsetTop + last.offsetHeight - first.offsetTop;
   // Centre on the whole screen (the bar floats over the scene), but never slide under the bar.
   const offset = Math.max(bar, (window.innerHeight - height) / 2);
-  const top = target.getBoundingClientRect().top + window.scrollY + first.offsetTop - offset;
+  let top = target.getBoundingClientRect().top + window.scrollY + first.offsetTop - offset;
+  // The last section shares the final screen with the footer: go all the way down,
+  // unless that would push its heading under the bar.
+  if (!target.nextElementSibling) {
+    const bottom = document.documentElement.scrollHeight - window.innerHeight;
+    top = Math.min(bottom, top + offset - bar);
+  }
   window.scrollTo({ top, behavior: smooth ? 'smooth' : 'auto' });
 }
 
@@ -209,6 +210,19 @@ function initScene(onSection: (id: string | null) => void) {
     lid: 0,
   };
 
+  // The camera follows its goal like a weight on a damped spring: scrolling in steps (a mouse
+  // wheel) changes its speed gradually instead of pushing it anew with every step.
+  const speed = { pos: new Vector3(), target: new Vector3() };
+  const drift = new Vector3();
+  const pull = new Vector3();
+  const follow = (key: 'pos' | 'target', rate: number, dt: number) => {
+    const fade = Math.exp(-rate * dt);
+    drift.subVectors(cam[key], goal[key]);
+    pull.copy(speed[key]).addScaledVector(drift, rate).multiplyScalar(dt);
+    speed[key].addScaledVector(pull, -rate).multiplyScalar(fade);
+    cam[key].copy(goal[key]).addScaledVector(drift.add(pull), fade);
+  };
+
   const ease = gsap.parseEase('power2.inOut');
   const blend = (a: CameraPose, b: CameraPose, t: number) => {
     const k = ease(t);
@@ -266,19 +280,41 @@ function initScene(onSection: (id: string | null) => void) {
 
   const camera = chip.camera;
   const offset = new Vector3();
-  const start = performance.now();
+  let start = performance.now();
+  let drawn = 0;
   let last = 0;
   let lastLid = 0;
 
-  const frame = () => {
-    const t = (performance.now() - start) / 1000;
+  const pace = createPace(() => chip.lighten());
+
+  const frame = (now: number) => {
+    if (!reduceMotion) {
+      requestAnimationFrame(frame);
+      if (!pace.due(now, drawn > 1 && now - start > 1500)) return;
+    }
+    // The very first picture takes long to prepare. Only once it is there does the scene fade in
+    // and the opening flight begin.
+    if (++drawn === 2) {
+      start = now;
+      last = 0;
+      canvas.classList.add('ready');
+    }
+    // The time of the frame itself, not of this call: the call comes a little early or late, and
+    // the camera would jitter with it.
+    const t = Math.max(now - start, 0) / 1000;
     const dt = Math.min(t - last, 0.1);
     last = t;
 
     // Frame-rate independent smoothing towards the goal.
     const k = reduceMotion ? 1 : 1 - Math.exp(-dt * (t < 2.5 ? 1.6 : 4));
-    cam.pos.lerp(goal.pos, k);
-    cam.target.lerp(goal.target, k);
+    if (reduceMotion) {
+      cam.pos.copy(goal.pos);
+      cam.target.copy(goal.target);
+    } else {
+      const rate = t < 2.5 ? 3.2 : 8;
+      follow('pos', rate, dt);
+      follow('target', rate, dt);
+    }
     // The lid follows in the same way: while Safari folds its toolbar, the page reports a new
     // scroll position only about every 100 ms, and those steps must not show. A jump straight to
     // another section, or the last hair's breadth, needs no animation.
@@ -297,19 +333,18 @@ function initScene(onSection: (id: string | null) => void) {
 
     chip.tick(reduceMotion ? 0 : t);
     chip.render();
-    if (!reduceMotion) requestAnimationFrame(frame);
   };
 
   if (reduceMotion) {
     // Render only when the scroll position changes.
-    ScrollTrigger.addEventListener('scrollEnd', frame);
-    window.addEventListener('resize', frame);
-    frame();
+    const still = () => frame(performance.now());
+    ScrollTrigger.addEventListener('scrollEnd', still);
+    window.addEventListener('resize', still);
+    still();
+    canvas.classList.add('ready');
   } else {
     requestAnimationFrame(frame);
   }
-
-  canvas.classList.add('ready');
 }
 
 /** The section to return to: a #link from outside, or where this tab was before a reload. */
@@ -344,10 +379,10 @@ export async function init() {
     balanceChips();
   });
   if (target) centerOn(target, false);
-  // Text fonts change the height of every section, and the 3D labels use the mono font,
+  // Text fonts change the height of every section, and the names above the chip use the mono font,
   // so wait for fonts (but not forever) before the final measurement.
   await Promise.race([
-    Promise.all([document.fonts.load('500 64px "JetBrains Mono Variable"'), document.fonts.ready]),
+    Promise.all([document.fonts.load('600 64px "JetBrains Mono Variable"'), document.fonts.ready]),
     new Promise((r) => setTimeout(r, 1500)),
   ]).catch(() => {});
   balanceChips();

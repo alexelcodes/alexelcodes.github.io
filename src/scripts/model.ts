@@ -128,6 +128,37 @@ export class Model {
   }
 
   /**
+   * Solder joint against an upright face at x: climbs h up the face and runs out by reach along
+   * side (-1 or 1), in the hollow curve that molten solder leaves. d is the width of the face.
+   */
+  solder(x: number, side: number, d: number, h: number, reach: number, s: Surface, seg = 3) {
+    const rim = Array.from({ length: seg + 1 }, (_, i) => {
+      const t = (i / seg) * (Math.PI / 2);
+      const [nx, ny] = [h * Math.sin(t), reach * Math.cos(t)];
+      const len = Math.hypot(nx, ny);
+      const n: V3 = [(side * nx) / len, ny / len, 0];
+      const at = (z: number): V3 => [x + side * reach * (1 - Math.sin(t)), h * (1 - Math.cos(t)), z];
+      const half = (d / 2) * (1 + 0.12 * Math.cos(t));
+      const shade = 0.75 + 0.25 * (i / seg);
+      return {
+        back: this.vertex(at(-half), n, s, shade),
+        front: this.vertex(at(half), n, s, shade),
+        backSide: this.vertex(at(-half), [0, 0, -1], s, shade),
+        frontSide: this.vertex(at(half), [0, 0, 1], s, shade),
+      };
+    });
+    const heelBack = this.vertex([x, 0, -d / 2], [0, 0, -1], s, FOOT);
+    const heelFront = this.vertex([x, 0, d / 2], [0, 0, 1], s, FOOT);
+    for (let i = 0; i < seg; i++) {
+      const [a, b] = [rim[i]!, rim[i + 1]!];
+      this.quad(a.back, a.front, b.front, b.back);
+      this.tri(heelBack, a.backSide, b.backSide);
+      this.tri(heelFront, a.frontSide, b.frontSide);
+    }
+    return this;
+  }
+
+  /**
    * Turned part around a vertical axis. The profile is a list of [radius, height, surface] from the
    * bottom up and in; each surface covers the band that starts at its point.
    */
@@ -189,7 +220,17 @@ export function modelMaterial() {
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying vec2 vSurf;')
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vSurf.x;')
-      .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vSurf.y;');
+      .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vSurf.y;')
+      // Moulded plastic and ceramic are satin, not glossy: half the reflection of a polished
+      // surface keeps dark packages dark, while metal keeps its full shine.
+      .replace(
+        '#include <lights_physical_fragment>',
+        `#include <lights_physical_fragment>
+        float satin = mix(0.5, 1.0, metalnessFactor);
+        material.specularColor *= satin;
+        material.specularColorBlended *= satin;
+        material.specularF90 *= satin;`,
+      );
   };
   return mat;
 }
@@ -244,7 +285,7 @@ export class Prints {
 
   /** Centred lines of text, the first one larger, the way chips are laser marked. */
   text(lines: string[], opts: { w?: number; h?: number; size?: number; color?: string; dot?: boolean } = {}) {
-    const { w = 160, h = 160, size = 30, color = 'rgba(198, 204, 212, 0.72)', dot = false } = opts;
+    const { w = 160, h = 160, size = 30, color = 'rgba(178, 186, 198, 0.6)', dot = false } = opts;
     return this.draw(w, h, (ctx) => {
       ctx.fillStyle = color;
       ctx.textAlign = 'center';
