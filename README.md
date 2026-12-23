@@ -9,7 +9,7 @@ Live: https://alexelcodes.github.io
 ## Stack
 
 - [Astro](https://astro.build) + TypeScript, static output
-- [Three.js](https://threejs.org) for the 3D die, drawn as a wireframe blueprint
+- [Three.js](https://threejs.org) for the realistic 3D chip, its package and the motherboard
 - [GSAP](https://gsap.com) ScrollTrigger to fly the camera between blocks on scroll
 - GitHub Pages, deployed by GitHub Actions on every push to `main`
 
@@ -29,11 +29,17 @@ npm run preview  # serve the production build locally
 ```text
 src/
 ├── data/die.ts                # floorplan, camera views and all section content
-├── scripts/scene.ts           # 3D die model built from the floorplan
+├── scripts/scene.ts           # renderer, lights, shadows and camera poses
+├── scripts/die.ts             # 3D die built from the floorplan
 ├── scripts/package.ts         # package around the die: substrate, memory, lid
 ├── scripts/board.ts           # motherboard and CPU socket around the package
+├── scripts/components.ts      # capacitors, chips, slots and other board parts
+├── scripts/model.ts           # merges many small parts into one mesh, prints their markings
+├── scripts/signals.ts         # light running along the copper traces
+├── scripts/studio.ts          # soft studio light for the reflections
 ├── scripts/atmosphere.ts      # background glow and floating dust
 ├── scripts/main.ts            # scroll camera, HUD and reveal animations
+├── scripts/pace.ts            # keeps the frame rate even on slower computers
 ├── layouts/Base.astro
 ├── pages/index.astro
 └── styles/global.css
