@@ -13,6 +13,7 @@ import {
   MeshStandardMaterial,
   PlaneGeometry,
   SRGBColorSpace,
+  Vector3,
   type Material,
 } from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
@@ -235,7 +236,10 @@ function lidGeometry() {
   const nz = Math.round((nx * LID_D) / LID_W);
   const count = (nx + 1) * (nz + 1);
   const base = new Float32Array(count * 3);
+  const normals = new Float32Array(count * 3);
   const uv = new Float32Array(count * 2);
+  const normal = new Vector3();
+  const height = (x: number, z: number) => lidHeight(inside(x, z));
   const ease = (v: number) => 0.5 - 0.5 * Math.cos(Math.PI * v);
   let k = 0;
   for (let j = 0; j <= nz; j++) {
@@ -257,8 +261,15 @@ function lidGeometry() {
         z = cz + dz * s;
       }
       base[k * 3] = x;
-      base[k * 3 + 1] = SUB_TOP + lidHeight(inside(x, z));
+      base[k * 3 + 1] = SUB_TOP + height(x, z);
       base[k * 3 + 2] = z;
+      // The slope comes from the shape itself. Averaging the triangles instead leaves small specks
+      // where the corner cells change direction.
+      const e = 0.04;
+      normal
+        .set(height(x - e, z) - height(x + e, z), 2 * e, height(x, z - e) - height(x, z + e))
+        .normalize()
+        .toArray(normals, k * 3);
       uv[k * 2] = (x - LID.x0) / LID_W;
       uv[k * 2 + 1] = 1 - (z - LID.z0) / LID_D;
       k++;
@@ -276,9 +287,9 @@ function lidGeometry() {
   }
   const geo = new BufferGeometry();
   geo.setAttribute('position', new BufferAttribute(base, 3));
+  geo.setAttribute('normal', new BufferAttribute(normals, 3));
   geo.setAttribute('uv', new BufferAttribute(uv, 2));
   geo.setIndex(index);
-  geo.computeVertexNormals();
   return geo;
 }
 
@@ -353,7 +364,7 @@ export function createPackage(): Package {
 
   // ---------- lid (integrated heat spreader) ----------
   // Both sides are the same nickel-plated metal; the marking is only printed on the outside.
-  const metal = { color: 0xffffff, metalness: 1, roughness: 0.34, envMapIntensity: 0.9, transparent: true };
+  const metal = { color: 0xffffff, metalness: 1, roughness: 0.34, envMapIntensity: 0.9 };
   const lidMat = new MeshStandardMaterial({ ...metal, map: lidTexture(true), side: FrontSide });
   const backMat = new MeshStandardMaterial({ ...metal, map: lidTexture(false), side: BackSide });
   const geo = lidGeometry();
@@ -443,14 +454,11 @@ export function createPackage(): Package {
       const t = smooth(0, 0.7, p);
       fold.foldFront.value = t * (U_MAX + 2);
       fold.foldAngle.value = 0.2 + t * 1.9;
-      // As the last of it comes free, the sheet drifts up and away to the left and fades out.
+      // As the last of it comes free, the sheet drifts up and away to the left, out of view.
       const away = smooth(0.5, 1, p);
       lidHolder.position.set(-away * 12, away * 7, -away * 5);
       lidHolder.rotation.z = away * 0.25;
-      lidMat.opacity = backMat.opacity = 1 - smooth(0.62, 0.97, p);
       lidHolder.visible = p < 0.999;
-      // A fading sheet should not leave a solid shadow behind.
-      lidHolder.traverse((o) => (o.castShadow = away < 0.3));
     },
   };
 }

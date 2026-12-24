@@ -346,7 +346,7 @@ export class Prints {
       }),
     );
     mesh.receiveShadow = true;
-    // Drawn right after the solid parts, before the lid and the glowing signals.
+    // Drawn right after the solid parts, before the glowing signals.
     mesh.renderOrder = -1;
     return mesh;
   }

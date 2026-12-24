@@ -1076,12 +1076,6 @@ html:has(#scene.ready) .section:not(.in) > .projects a {
   margin: 1.5rem 0 0.35rem;
 }
 
-/* The main button of a section takes the section's colour; the first screen keeps the blue one. */
-.section:not(.hero) .btn-primary {
-  --btn: var(--c, var(--accent));
-  color: color-mix(in srgb, var(--btn) 14%, #000);
-}
-
 .kv {
   flex-wrap: wrap;
 }
@@ -1314,8 +1308,8 @@ html.scrolled .scroll-cue {
 
 @media (hover: hover) {
   .next-cue:hover {
-    border-color: rgb(77 141 255 / 0.5);
-    box-shadow: 0 0 24px rgb(77 141 255 / 0.25);
+    border-color: color-mix(in srgb, var(--c) 50%, transparent);
+    box-shadow: 0 0 24px color-mix(in srgb, var(--c) 25%, transparent);
   }
 }
 
@@ -1323,11 +1317,11 @@ html.scrolled .scroll-cue {
   width: 1.1rem;
   height: 1.1rem;
   fill: none;
-  stroke: var(--accent);
+  stroke: var(--c);
   stroke-width: 1.8;
   stroke-linecap: round;
   stroke-linejoin: round;
-  filter: drop-shadow(0 0 4px rgb(77 141 255 / 0.7));
+  filter: drop-shadow(0 0 4px color-mix(in srgb, var(--c) 70%, transparent));
   animation: bob 1.8s ease-in-out infinite;
 }
 
