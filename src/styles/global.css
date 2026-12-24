@@ -728,15 +728,40 @@ h2 {
 
 .projects {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 1rem;
   width: 100%;
   text-align: left;
 }
 
-/* Exactly four projects: a tidy 2 × 2 grid instead of 3 + 1. */
-.projects:has(> li:nth-child(4):last-child) {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+/* A card left alone in the last row stands in the middle, as wide as the others. */
+@media (width >= 640px) {
+  .projects {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .projects > li:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+    justify-self: center;
+    width: calc(50% - 0.5rem);
+  }
+}
+
+/* Three in a row on wide screens. Exactly four projects stay a tidy 2 × 2 grid. */
+@media (width >= 912px) {
+  .projects:not(:has(> li:nth-child(4):last-child)) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .projects > li:last-child:nth-child(odd) {
+    grid-column: auto;
+    justify-self: auto;
+    width: auto;
+  }
+
+  .projects > li:last-child:nth-child(3n + 1):not(:nth-child(4)) {
+    grid-column: 2;
+  }
 }
 
 .projects a {
@@ -1061,6 +1086,12 @@ html:has(#scene.ready) .section:not(.in) > .projects a {
   .text-card > .more ul {
     grid-template-columns: 1fr 1fr;
   }
+
+  .text-card > .more li:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+    justify-self: center;
+    width: calc(50% - 0.25rem);
+  }
 }
 
 .text-card > .more li::after {
@@ -1131,10 +1162,6 @@ html:has(#scene.ready) .section:not(.in) > .projects a {
 
   .section > .text-card:has(> .groups) {
     padding-inline: 1rem;
-  }
-
-  .projects:has(> li:nth-child(4):last-child) {
-    grid-template-columns: 1fr;
   }
 
   .kv {
